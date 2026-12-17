@@ -1,0 +1,29 @@
+{% extends "web/base.html" %}
+{% block content %}
+<form method="post" class="card" style="max-width:900px">{% csrf_token %}
+<h2>{% if new %}New account{% else %}{{ a.code }} {{ a.name }}{% endif %}</h2>
+{% if error %}<div class="msg error">{{ error }}</div>{% endif %}
+<div class="form">
+{% if new %}
+ <div><label>Account type <span class="tip" tabindex="0" data-tip="Customer, supplier, cash box, bank, staff... The main account and the code are filled in for you.">i</span></label>
+  <select name="group" id="group">{% for k, n in groups %}<option value="{{ k }}" {% if a.group == k %}selected{% endif %}>{{ n }}</option>{% endfor %}</select></div>
+{% else %}<div><label>Account type</label><input value="{{ a.get_group_display }}" disabled></div>{% endif %}
+ <div class="span2"><label>Name</label><input name="name" value="{{ a.name }}" required autofocus></div>
+{% if new %}
+ <div><label>Main account <span class="tip" tabindex="0" data-tip="Leave empty to use the usual one for the type (411 for customers, 401 suppliers, 530 cash boxes, 512 banks, 421 staff).">i</span></label>
+  <select name="parent"><option value="">Automatic</option>{% for m in mains %}<option value="{{ m.code }}">{{ m.code }} {{ m.name }}</option>{% endfor %}</select></div>
+ <div><label>Code <span class="tip" tabindex="0" data-tip="Leave empty: the next free code is given on save, e.g. 4110004.">i</span></label><input name="code" placeholder="automatic"></div>
+{% else %}<div><label>Code</label><input value="{{ a.code }}" disabled></div>{% endif %}
+ <div><label>Contact person</label><input name="contact" value="{{ a.contact }}"></div>
+ <div><label>Phone</label><input name="phone" value="{{ a.phone }}"></div>
+ <div><label>Email</label><input name="email" type="email" value="{{ a.email }}"></div>
+ <div class="span2"><label>Address</label><input name="address" value="{{ a.address }}"></div>
+ <div><label>Payment days <span class="tip" tabindex="0" data-tip="Days this customer or supplier has to pay. Sets the invoice due date.">i</span></label><input name="payment_days" type="number" min="0" value="{{ a.payment_days }}"></div>
+ <div><label>Credit limit (USD) <span class="tip" tabindex="0" data-tip="The to-do list warns when a customer owes more than this. 0 = no limit.">i</span></label><input name="credit_limit" type="number" step="0.01" value="{{ a.credit_limit }}"></div>
+ <div class="full"><label>Notes</label><input name="notes" value="{{ a.notes }}"></div>
+ <div><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="active" value="1" style="width:auto" {% if a.active %}checked{% endif %}> Active</label></div>
+ {% if new %}<div><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="is_main" value="1" style="width:auto"> Main heading (3 digits) <span class="tip" tabindex="0" data-tip="Only for adding a new 3-digit heading from the Lebanese plan. Never for a customer, supplier or cash box.">i</span></label></div>{% endif %}
+</div>
+<div style="display:flex;gap:8px;justify-content:flex-end"><a class="btn" href="{% url 'accounts' %}">Cancel</a><button class="pri">Save</button></div>
+</form>
+{% endblock %}

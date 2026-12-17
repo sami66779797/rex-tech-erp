@@ -1,0 +1,7 @@
+{% extends "web/base.html" %}
+{% block content %}{% include "web/_repbar.html" %}
+<div style="display:flex;gap:12px;align-items:end;flex-wrap:wrap"><h2 style="margin:0 auto 0 0">Journal</h2><form method="get" style="display:flex;gap:8px;align-items:end"><div><label>From</label><input type="date" name="from" value="{{ since }}"></div><div><label>To</label><input type="date" name="to" value="{{ upto }}"></div><button>Show</button></form></div>
+<div class="scroll"><table><thead><tr><th>Date</th><th>Doc</th><th>Acc #</th><th>Account</th><th>Note</th><th>Project</th><th class="n">Debit</th><th class="n">Credit</th></tr></thead><tbody>
+{% for l in lines %}<tr class="click" {% if l.entry.document_id %}data-href="{% url 'doc_edit' l.entry.document_id %}"{% endif %}><td>{{ l.entry.date|date:"Y-m-d" }}</td><td>{{ l.entry.number }}</td><td>{{ l.account.code }}</td><td>{{ l.account.name }}</td><td>{{ l.memo }}</td><td>{{ l.project.code|default:"" }}</td><td class="n">{% if l.debit %}{{ l.debit|floatformat:"2g" }}{% endif %}</td><td class="n">{% if l.credit %}{{ l.credit|floatformat:"2g" }}{% endif %}</td></tr>
+{% empty %}<tr><td colspan="8" class="muted">No entries in this period.</td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}

@@ -1,0 +1,10 @@
+{% extends "web/base.html" %}
+{% block content %}{% include "web/_repbar.html" %}
+<div style="display:flex;gap:12px;align-items:end;flex-wrap:wrap"><h2 style="margin:0 auto 0 0">Profit by business line</h2><form method="get" style="display:flex;gap:8px;align-items:end"><div><label>From</label><input type="date" name="from" value="{{ since }}"></div><div><label>To</label><input type="date" name="to" value="{{ upto }}"></div><button>Show</button></form></div>
+<p class="muted">Expenses not tied to a line (rent, salaries) sit under General. Daily wages or materials tagged with a project count under Projects; stock used in services counts under Services.</p>
+<div class="card bars" style="margin-bottom:12px">{% for r in rows %}{% if r.key %}<div class="r"><span>{{ r.name }}</span><div class="t"><i style="width:{{ r.w_sales|floatformat:1 }}%;background:var(--ch)"></i><i style="width:{{ r.w_profit|floatformat:1 }}%;background:var(--y)"></i></div><b class="n" style="text-align:right">{{ r.profit|floatformat:"2g" }}</b></div>{% endif %}{% endfor %}
+<p class="muted">Dark bar: sales. Yellow bar: profit after cost of sales and direct costs.</p></div>
+<div class="scroll"><table><thead><tr><th>Line</th><th class="n">Sales</th><th class="n">Discounts</th><th class="n">Cost of sales</th><th class="n">Other costs</th><th class="n">Profit</th></tr></thead><tbody>
+{% for r in rows %}<tr><td>{{ r.name }}</td><td class="n">{{ r.sales|floatformat:"2g" }}</td><td class="n">{{ r.disc|floatformat:"2g" }}</td><td class="n">{{ r.cogs|floatformat:"2g" }}</td><td class="n">{{ r.other|floatformat:"2g" }}</td><td class="n {% if r.profit < 0 %}neg{% endif %}">{{ r.profit|floatformat:"2g" }}</td></tr>{% endfor %}
+<tr class="tot"><td>Total</td><td class="n">{{ tot.sales|floatformat:"2g" }}</td><td class="n">{{ tot.disc|floatformat:"2g" }}</td><td class="n">{{ tot.cogs|floatformat:"2g" }}</td><td class="n">{{ tot.other|floatformat:"2g" }}</td><td class="n">{{ tot.profit|floatformat:"2g" }}</td></tr></tbody></table></div>
+{% endblock %}

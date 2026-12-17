@@ -1,0 +1,35 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}REX TECH ERP{% endblock %}</title>
+<link rel="stylesheet" href="{% static 'web/app.css' %}"></head>
+<body>
+<header>
+ <div class="top"><div class="logo"><img alt="REX TECH" src="{% static 'web/logo.webp' %}"></div>
+  <div class="brand"><b>REX <span>TECH</span></b><small>ERP · USD</small></div>
+  {% if user.is_authenticated %}<div class="user">{{ user.get_username }} · <a href="{% url 'admin:index' %}">Back office</a>
+   <form method="post" action="{% url 'logout' %}" style="display:inline">{% csrf_token %}<button>Log out</button></form></div>{% endif %}
+ </div>
+ {% if user.is_authenticated %}<nav>
+  <a href="{% url 'home' %}" class="{% if tab == 'home' %}on{% endif %}">Home</a>
+  <a href="{% url 'accounts' %}" class="{% if tab == 'accounts' %}on{% endif %}">Chart of accounts</a>
+  <a href="{% url 'documents' %}" class="{% if tab == 'documents' %}on{% endif %}">Invoices and vouchers</a>
+  <a href="{% url 'stock' %}" class="{% if tab == 'stock' %}on{% endif %}">Stock</a>
+  <a href="{% url 'tb' %}" class="{% if tab == 'reports' %}on{% endif %}">Reports</a>
+  <a href="{% url 'admin:projects_project_changelist' %}">Projects</a>
+  <a href="{% url 'admin:assets_asset_changelist' %}">Assets</a>
+ </nav>{% endif %}
+</header>
+<main>
+{% for m in messages %}<div class="msg {{ m.tags }}">{{ m }}</div>{% endfor %}
+{% block content %}{% endblock %}
+</main>
+<script>
+/* (i) bulbs: any element with data-tip shows its text on hover or focus */
+{const box=document.createElement("div");box.id="tipbox";document.body.appendChild(box);
+const show=e=>{const t=e.target.closest&&e.target.closest(".tip");if(!t)return;const r=t.getBoundingClientRect();box.textContent=t.dataset.tip;box.style.display="block";box.style.left=Math.min(r.right+8,innerWidth-310)+"px";box.style.top=Math.max(8,r.top-6)+"px"};
+const hide=e=>{if(e.target.closest&&e.target.closest(".tip"))box.style.display="none"};
+addEventListener("mouseover",show);addEventListener("focusin",show);addEventListener("mouseout",hide);addEventListener("focusout",hide);
+document.querySelectorAll("tr[data-href]").forEach(r=>r.addEventListener("click",e=>{if(!e.target.closest("a,button,input"))location=r.dataset.href}));}
+</script>
+{% block scripts %}{% endblock %}
+</body></html>

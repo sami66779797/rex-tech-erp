@@ -1,0 +1,27 @@
+{% extends "web/base.html" %}{% load static %}
+{% block title %}{{ d.get_type_display }} {{ d.number }} | REX TECH ERP{% endblock %}
+{% block content %}
+<div class="edh"><h2>{{ d.get_type_display }} {{ d.number }} {% if d.pk %}<span class="tag {{ d.status }}">{{ d.get_status_display }}</span>{% endif %}</h2>
+ {% if d.pk %}<a class="btn" href="{% url 'doc_print' d.pk %}" target="_blank">Print</a>
+  {% if posted %}<form method="post" action="{% url 'doc_unpost' d.pk %}">{% csrf_token %}<button title="Removes its journal entry so it can be fixed">Un-post</button></form>
+  {% else %}<form method="post" action="{% url 'doc_delete' d.pk %}" onsubmit="return confirmDelete(this)">{% csrf_token %}<button class="del">Delete</button></form>{% endif %}{% endif %}
+ <a class="btn" href="{% url 'documents' %}">Close</a>
+</div>
+<p class="muted">{{ help }}</p>
+{% if error %}<div class="msg error">{{ error }}</div>{% endif %}
+<div class="tabs"><button type="button" class="on" data-tab="doc">Document</button><button type="button" data-tab="je">Journal entry</button></div>
+<form method="post" id="docform">{% csrf_token %}
+ <input type="hidden" name="payload" id="payload"><input type="hidden" name="action" id="action" value="post"><input type="hidden" name="then" id="then" value="">
+ <div id="pane-doc"><div id="editor"></div></div>
+ <div id="pane-je" hidden><p class="muted">The entry this document writes when posted. Nobody types it by hand.</p><div id="je"></div></div>
+ <div class="bar" style="margin-top:14px;position:sticky;bottom:8px;box-shadow:0 2px 10px #0002">
+  <button type="submit" class="pri" data-action="post">{% if posted %}Save changes{% else %}Save and post{% endif %}</button>
+  <button type="submit" data-action="post" data-then="new">{% if posted %}Save{% else %}Post{% endif %} and new</button>
+  {% if not posted %}<button type="submit" data-action="draft">Save as draft</button>{% endif %}
+  <span class="muted" style="margin-left:auto">Ctrl+S saves and posts</span>
+ </div>
+</form>
+{{ data|json_script:"doc-data" }}
+{% endblock %}
+{% block scripts %}<script>window.DOC_ID={{ d.pk|default:"null" }};window.PREVIEW_URL="{% url 'doc_preview' %}";</script>
+<script src="{% static 'web/doc.js' %}"></script>{% endblock %}

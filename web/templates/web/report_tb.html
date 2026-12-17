@@ -1,0 +1,9 @@
+{% extends "web/base.html" %}
+{% block content %}{% include "web/_repbar.html" %}
+<div style="display:flex;gap:12px;align-items:end;flex-wrap:wrap"><h2 style="margin:0 auto 0 0">Trial balance</h2><form method="get" style="display:flex;gap:8px;align-items:end"><div><label>Up to</label><input type="date" name="to" value="{{ upto }}"></div><button>Show</button></form></div>
+<p class="muted">Every posted document{% if upto %} up to {{ upto }}{% endif %}, grouped by class of the Lebanese plan.</p>
+<div class="scroll"><table><thead><tr><th>Acc #</th><th>Account</th><th class="n">Debit balance</th><th class="n">Credit balance</th></tr></thead><tbody>
+{% for g in groups %}<tr class="main"><td>{{ g.k }}</td><td>{{ g.name }}</td><td class="n">{{ g.dr|floatformat:"2g" }}</td><td class="n">{{ g.cr|floatformat:"2g" }}</td></tr>
+{% for r in g.rows %}<tr class="click" data-href="{% url 'statement' r.a.code %}"><td>{{ r.a.code }}</td><td>{{ r.a.name }}</td><td class="n">{% if r.dr %}{{ r.dr|floatformat:"2g" }}{% endif %}</td><td class="n">{% if r.cr %}{{ r.cr|floatformat:"2g" }}{% endif %}</td></tr>{% endfor %}{% endfor %}
+<tr class="tot"><td></td><td>{% if td == tc %}Balanced{% else %}<span class="warn">Not balanced</span>{% endif %}</td><td class="n">{{ td|floatformat:"2g" }}</td><td class="n">{{ tc|floatformat:"2g" }}</td></tr></tbody></table></div>
+{% endblock %}

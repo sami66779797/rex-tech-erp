@@ -1,0 +1,11 @@
+{% extends "web/base.html" %}
+{% block content %}
+<div class="bar"><a class="btn pri" href="{% url 'admin:stock_item_add' %}">+ New item</a><a class="btn" href="{% url 'doc_new' 'AI' %}">+ Stock in</a><a class="btn" href="{% url 'doc_new' 'AO' %}">+ Stock out</a>
+ <form method="get" style="margin-left:auto;display:flex;gap:8px"><input name="q" value="{{ q }}" placeholder="Search items" style="max-width:240px"><button>Search</button></form></div>
+<div class="scroll"><table><thead><tr><th>Item</th><th>Description</th><th>Type</th><th>Category</th><th>Unit</th><th class="n">Price 1</th><th class="n">Price 2</th><th class="n">On hand</th><th class="n">Avg cost</th><th class="n">Stock value</th></tr></thead><tbody>
+{% for r in rows %}<tr class="click" data-href="{% url 'admin:stock_item_change' r.item.pk %}"><td>{{ r.item.code }}</td><td>{{ r.item.name }}</td><td><span class="tag">{{ r.item.get_type_display }}</span></td><td>{{ r.item.category }}</td><td>{{ r.item.unit }}</td><td class="n">{{ r.item.price1|floatformat:"2g" }}</td><td class="n">{{ r.item.price2|floatformat:"2g" }}</td>
+<td class="n {% if r.low %}warn{% endif %}">{% if r.item.is_stocked %}{{ r.qty|floatformat:"-3g" }}{% else %}–{% endif %}</td><td class="n">{% if r.item.is_stocked %}{{ r.avg|floatformat:"2g" }}{% else %}–{% endif %}</td><td class="n">{% if r.item.is_stocked %}{{ r.value|floatformat:"2g" }}{% else %}–{% endif %}</td></tr>
+{% empty %}<tr><td colspan="10" class="muted">No items yet.</td></tr>{% endfor %}
+<tr class="tot"><td colspan="9">Total stock value</td><td class="n">{{ total|floatformat:"2g" }}</td></tr></tbody></table></div>
+<p class="muted">On hand, average cost and value come only from posted documents. Red = below zero or below the minimum.</p>
+{% endblock %}

@@ -1,0 +1,6 @@
+{% extends "web/base.html" %}
+{% block content %}{% include "web/_repbar.html" %}
+<h2>Open invoices</h2>
+<h3>Customers owe us</h3>{% include "web/_dues_table.html" with rows=cust total=ct %}
+<h3>We owe suppliers</h3>{% include "web/_dues_table.html" with rows=sup total=st %}
+{% endblock %}

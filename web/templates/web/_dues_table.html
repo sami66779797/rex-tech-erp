@@ -1,0 +1,4 @@
+<div class="scroll"><table><thead><tr><th>Invoice</th><th>Account</th><th>Date</th><th>Due</th><th class="n">Days late</th><th class="n">Open</th></tr></thead><tbody>
+{% for r in rows %}<tr class="click" data-href="{% url 'doc_edit' r.doc.pk %}"><td>{{ r.doc.number }}</td><td>{{ r.doc.account.name }}</td><td>{{ r.doc.date|date:"Y-m-d" }}</td><td>{{ r.doc.due_date|date:"Y-m-d" }}</td><td class="n {% if r.late %}warn{% endif %}">{{ r.late|default:"" }}</td><td class="n">{{ r.open|floatformat:"2g" }}</td></tr>
+{% empty %}<tr><td colspan="6" class="muted">None open.</td></tr>{% endfor %}
+<tr class="tot"><td colspan="5">Total</td><td class="n">{{ total|floatformat:"2g" }}</td></tr></tbody></table></div>

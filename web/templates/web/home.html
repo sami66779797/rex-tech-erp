@@ -1,0 +1,23 @@
+{% extends "web/base.html" %}
+{% block content %}
+<div class="bar">{% include "web/_newbar.html" %}</div>
+<div class="kpis">
+ <div class="kpi"><span>Cash and bank</span><b>{{ k.cash|floatformat:"2g" }}</b></div>
+ <div class="kpi"><span>Customers owe us</span><b>{{ k.customers|floatformat:"2g" }}</b></div>
+ <div class="kpi"><span>We owe suppliers</span><b>{{ k.suppliers|floatformat:"2g" }}</b></div>
+ <div class="kpi"><span>Stock value at cost</span><b>{{ k.stock|floatformat:"2g" }}</b></div>
+ <div class="kpi k-dark"><span>Profit this month</span><b>{{ k.profit|floatformat:"2g" }}</b><span>on sales of {{ k.sales|floatformat:"2g" }}</span></div>
+</div>
+<div class="home">
+ <div class="card"><h3 style="margin-top:0">Daily flow</h3>
+  <div class="flow"><span class="tag">Customer</span><i>→</i><a href="{% url 'doc_new' 'SI' %}">Sales invoice</a><i>→</i><a href="{% url 'doc_new' 'RV' %}">Receipt</a><i>→</i><a href="{% url 'accounts' %}?group=customer">Statement</a></div>
+  <div class="flow"><span class="tag">Supplier</span><i>→</i><a href="{% url 'doc_new' 'PI' %}">Purchase invoice</a><i>→</i><a href="{% url 'doc_new' 'PV' %}">Payment</a><i>→</i><a href="{% url 'accounts' %}?group=supplier">Statement</a></div>
+  <div class="flow"><span class="tag">Workshop</span><i>→</i><a href="{% url 'doc_new' 'AO' %}">Stock out (used or to production)</a><i>→</i><a href="{% url 'doc_new' 'AI' %}">Products in</a></div>
+  <h3>Latest documents</h3>
+  <div class="scroll"><table><thead><tr><th>No</th><th>Date</th><th>Account</th><th>Status</th><th class="n">Amount</th></tr></thead><tbody>
+  {% for d in recent %}<tr class="click" data-href="{% url 'doc_edit' d.pk %}"><td>{{ d.number }}</td><td>{{ d.date|date:"Y-m-d" }}</td><td>{{ d.account.name|default:d.note|default:d.get_type_display }}</td><td><span class="tag {{ d.status }}">{{ d.get_status_display }}</span></td><td class="n">{{ d.total|floatformat:"2g" }}</td></tr>
+  {% empty %}<tr><td colspan="5" class="muted">No documents yet. Start with a sales or purchase invoice above.</td></tr>{% endfor %}
+  </tbody></table></div></div>
+ <div class="card"><h3 style="margin-top:0">To do today</h3>{% for a in alerts %}<div class="alert">{{ a }}</div>{% empty %}<p class="muted">Nothing needs attention.</p>{% endfor %}</div>
+</div>
+{% endblock %}

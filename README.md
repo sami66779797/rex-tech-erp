@@ -23,15 +23,18 @@ The clickable draft that fixed the screens and flows is in `prototype/index.html
   only: never posts. Actual revenue and cost come from documents carrying the project.
 - **Assets** (`assets`): register with value today (straight line). Not posted yet.
 - **Roles**: Owner, Accountant, Sales (`manage.py setup_roles`). Lock date in Company settings.
-- Screens for now are the Django admin at `/admin/`; the real screens (like the draft) are Phase 2.
+- **Screens (Phase 2, `web`)**: home dashboard with to-do list, chart of accounts by type with
+  statements, one editor for every document type (journal entry preview, post / un-post, print),
+  stock list, reports (trial balance, profit by business line, open invoices, journal).
+  Items, projects, assets, staff and settings are still edited in the Back office (`/admin/`).
 
 ## Install on the office PC (Windows)
 
 1. Install Python 3.12 or newer from python.org (tick "Add python.exe to PATH").
 2. Download this repository (green Code button, Download ZIP) and unzip it, e.g. to `C:\rex-tech-erp`.
 3. Double-click `scripts\install.bat` and follow it; it asks you for your login.
-4. Double-click `scripts\start.bat`. Open http://localhost:8000/admin on this PC, or
-   http://<this PC's name>:8000/admin from another PC in the office.
+4. Double-click `scripts\start.bat`. Open http://localhost:8000 on this PC, or
+   http://<this PC's name>:8000 from another PC in the office.
 5. Backups: schedule `scripts\backup.bat` daily in Task Scheduler. Point `ERP_BACKUP_DIR`
    to a OneDrive/Google Drive folder for the cloud copy (see the comment in the file).
 

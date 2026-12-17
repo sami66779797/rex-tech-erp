@@ -1,0 +1,7 @@
+{% extends "web/base.html" %}
+{% block content %}<div class="card login"><h2>Log in</h2>
+{% if form.errors %}<div class="msg error">Wrong user name or password.</div>{% endif %}
+<form method="post">{% csrf_token %}
+<p><label for="id_username">User name</label><input id="id_username" name="username" autofocus autocomplete="username"></p>
+<p><label for="id_password">Password</label><input id="id_password" name="password" type="password" autocomplete="current-password"></p>
+<input type="hidden" name="next" value="{{ next }}"><button class="pri" style="width:100%">Log in</button></form></div>{% endblock %}

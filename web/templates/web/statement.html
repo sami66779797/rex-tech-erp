@@ -1,0 +1,19 @@
+{% extends "web/base.html" %}
+{% block content %}
+<div class="bar"><h2 style="margin:0 auto 0 0">{{ a.code }} {{ a.name }}</h2>
+ <form method="get" style="display:flex;gap:8px;align-items:end"><div><label>From</label><input type="date" name="from" value="{{ since }}"></div><div><label>To</label><input type="date" name="to" value="{{ upto }}"></div><button>Show</button></form>
+ {% if not a.is_main %}<a class="btn" href="{% url 'account_edit' a.code %}">Edit account</a>{% endif %}
+ {% if a.group == 'customer' %}<a class="btn pri" href="{% url 'doc_new' 'SI' %}?account={{ a.code }}">+ Invoice</a><a class="btn" href="{% url 'doc_new' 'RV' %}?account={{ a.code }}">+ Receipt</a>{% endif %}
+ {% if a.group == 'supplier' %}<a class="btn pri" href="{% url 'doc_new' 'PI' %}?account={{ a.code }}">+ Bill</a><a class="btn" href="{% url 'doc_new' 'PV' %}?account={{ a.code }}">+ Payment</a>{% endif %}
+ <button onclick="print()">Print</button></div>
+<p class="muted">{{ a.get_group_display }}{% if a.phone %} · {{ a.phone }}{% endif %}{% if a.payment_days %} · pays in {{ a.payment_days }} days{% endif %}</p>
+<div class="scroll"><table><thead><tr><th>Date</th><th>Doc</th><th>Note</th><th>Project</th><th class="n">Debit</th><th class="n">Credit</th><th class="n">Balance</th></tr></thead><tbody>
+{% if since %}<tr><td>{{ since }}</td><td></td><td>Opening balance</td><td></td><td></td><td></td><td class="n">{{ opening|floatformat:"2g" }}</td></tr>{% endif %}
+{% for r in rows %}<tr class="click" {% if r.l.entry.document_id %}data-href="{% url 'doc_edit' r.l.entry.document_id %}"{% endif %}><td>{{ r.l.entry.date|date:"Y-m-d" }}</td><td>{{ r.l.entry.number }}</td><td>{{ r.l.memo }}</td><td>{{ r.l.project.code|default:"" }}</td><td class="n">{% if r.l.debit %}{{ r.l.debit|floatformat:"2g" }}{% endif %}</td><td class="n">{% if r.l.credit %}{{ r.l.credit|floatformat:"2g" }}{% endif %}</td><td class="n {% if r.run < 0 %}neg{% endif %}">{{ r.run|floatformat:"2g" }}</td></tr>
+{% empty %}<tr><td colspan="7" class="muted">No entries in this period.</td></tr>{% endfor %}
+<tr class="tot"><td colspan="4">Closing balance</td><td class="n">{{ dr|floatformat:"2g" }}</td><td class="n">{{ cr|floatformat:"2g" }}</td><td class="n">{{ closing|floatformat:"2g" }}</td></tr>
+</tbody></table></div>
+{% if opens %}<h3>Open invoices</h3><div class="scroll"><table><thead><tr><th>Invoice</th><th>Date</th><th>Due</th><th class="n">Days late</th><th class="n">Total</th><th class="n">Open</th></tr></thead><tbody>
+{% for r in opens %}<tr class="click" data-href="{% url 'doc_edit' r.doc.pk %}"><td>{{ r.doc.number }}</td><td>{{ r.doc.date|date:"Y-m-d" }}</td><td>{{ r.doc.due_date|date:"Y-m-d" }}</td><td class="n {% if r.late %}warn{% endif %}">{{ r.late|default:"" }}</td><td class="n">{{ r.total|floatformat:"2g" }}</td><td class="n">{{ r.open|floatformat:"2g" }}</td></tr>{% endfor %}
+</tbody></table></div>{% endif %}
+{% endblock %}

@@ -1,0 +1,10 @@
+{% extends "web/base.html" %}
+{% block content %}
+<div class="bar">{% include "web/_newbar.html" %}</div>
+<div class="bar"><div class="chips"><a href="?" class="{% if not type %}on{% endif %}">All</a>{% for k, n in types %}<a href="?type={{ k }}" class="{% if type == k %}on{% endif %}">{{ n }}</a>{% endfor %}<a href="?status=draft" class="{% if status == 'draft' %}on{% endif %}">Drafts</a></div>
+ <form method="get" style="margin-left:auto;display:flex;gap:8px">{% if type %}<input type="hidden" name="type" value="{{ type }}">{% endif %}<input name="q" value="{{ q }}" placeholder="Number, party, note" style="max-width:220px"><button>Search</button></form></div>
+<div class="scroll"><table><thead><tr><th>No</th><th>Type</th><th>Date</th><th>Account</th><th>Project</th><th>Note</th><th>Status</th><th class="n">Amount</th><th class="n">Open</th></tr></thead><tbody>
+{% for r in rows %}<tr class="click" data-href="{% url 'doc_edit' r.d.pk %}"><td>{{ r.d.number }}</td><td>{{ r.d.get_type_display }}</td><td>{{ r.d.date|date:"Y-m-d" }}</td><td>{% if r.d.account %}{{ r.d.account.code }} {{ r.d.account.name }}{% endif %}</td><td>{{ r.d.project.code|default:"" }}</td><td>{{ r.d.note|default:r.d.reference }}</td><td><span class="tag {{ r.d.status }}">{{ r.d.get_status_display }}</span></td><td class="n">{{ r.total|floatformat:"2g" }}</td><td class="n">{% if r.open is not None %}{% if r.open > 0 %}<span class="warn">{{ r.open|floatformat:"2g" }}</span>{% else %}paid{% endif %}{% endif %}</td></tr>
+{% empty %}<tr><td colspan="9" class="muted">No documents.</td></tr>{% endfor %}
+</tbody></table></div>
+{% endblock %}

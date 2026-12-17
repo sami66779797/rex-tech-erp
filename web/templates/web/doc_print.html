@@ -1,0 +1,18 @@
+<!DOCTYPE html>{% load static %}
+<html><head><meta charset="utf-8"><title>{{ d.get_type_display }} {{ d.number }}</title>
+<style>body{font:14px/1.45 "Segoe UI",sans-serif;color:#1c1c1c;max-width:800px;margin:24px auto;padding:0 16px}
+.h{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:4px solid #f5c400;padding-bottom:12px}
+.h img{height:64px}.h b{font-size:24px}table{width:100%;border-collapse:collapse;margin-top:16px}th,td{padding:6px 8px;border-bottom:1px solid #ddd;text-align:left}
+th{background:#2b2b2b;color:#fff}.n{text-align:right}.tot td{font-weight:700;border-top:2px solid #1c1c1c}
+.meta{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}@media print{.np{display:none}}</style></head>
+<body><div class="np" style="text-align:right"><button onclick="print()">Print</button></div>
+<div class="h"><div><img src="{% static 'web/logo.webp' %}" alt=""><div><b>REX TECH</b></div></div>
+<div style="text-align:right"><b>{{ d.get_type_display }}</b><br>No {{ d.number }}<br>Date {{ d.date|date:"d/m/Y" }}{% if d.due_date %}<br>Due {{ d.due_date|date:"d/m/Y" }}{% endif %}{% if d.status != 'posted' %}<br><i>Draft</i>{% endif %}</div></div>
+<div class="meta"><div>{% if d.account %}<b>{{ d.account.name }}</b><br>{{ d.account.address }}<br>{{ d.account.phone }}{% endif %}</div><div style="text-align:right">{% if d.project %}Project {{ d.project.code }} {{ d.project.name }}<br>{% endif %}{% if d.reference %}Ref {{ d.reference }}{% endif %}</div></div>
+{% if d.type == 'JV' %}<table><tr><th>Account</th><th>Note</th><th class="n">Debit</th><th class="n">Credit</th></tr>{% for l in lines %}<tr><td>{{ l.account.code }} {{ l.account.name }}</td><td>{{ l.memo }}</td><td class="n">{{ l.debit|floatformat:"2g" }}</td><td class="n">{{ l.credit|floatformat:"2g" }}</td></tr>{% endfor %}</table>
+{% elif d.type == 'RV' or d.type == 'PV' %}<table><tr><th>{% if d.type == 'RV' %}Received from{% else %}Paid to{% endif %}</th><th>{% if d.type == 'RV' %}Into{% else %}From{% endif %}</th><th class="n">Amount USD</th></tr><tr><td>{{ d.account.name }}</td><td>{{ d.cash_account.name }}</td><td class="n">{{ d.amount|floatformat:"2g" }}</td></tr></table>
+{% for a in d.allocations.all %}{% if forloop.first %}<p>Settles:</p><ul>{% endif %}<li>{{ a.invoice.number }}: {{ a.amount|floatformat:"2g" }}</li>{% if forloop.last %}</ul>{% endif %}{% endfor %}<p>{{ d.note }}</p>
+{% else %}<table><tr><th>Item</th><th>Description</th><th class="n">Qty</th>{% if d.type != 'AO' %}<th class="n">Price</th>{% endif %}{% if d.type == 'SI' or d.type == 'PI' %}<th class="n">Disc %</th><th class="n">Total</th>{% endif %}</tr>
+{% for l in lines %}<tr><td>{{ l.item.code }}</td><td>{{ l.description }}</td><td class="n">{{ l.qty|floatformat:"-3" }}</td>{% if d.type != 'AO' %}<td class="n">{{ l.price|floatformat:"2g" }}</td>{% endif %}{% if d.type == 'SI' or d.type == 'PI' %}<td class="n">{{ l.discount_pct|floatformat:"-2" }}</td><td class="n">{{ l.net|floatformat:"2g" }}</td>{% endif %}</tr>{% endfor %}
+{% if d.type == 'SI' or d.type == 'PI' %}<tr><td colspan="5" class="n">Sub total</td><td class="n">{{ d.subtotal|floatformat:"2g" }}</td></tr>{% if d.header_discount %}<tr><td colspan="5" class="n">Discount</td><td class="n">-{{ d.header_discount|floatformat:"2g" }}</td></tr>{% endif %}<tr class="tot"><td colspan="5" class="n">Net USD</td><td class="n">{{ d.total|floatformat:"2g" }}</td></tr>{% endif %}</table><p>{{ d.note }}</p>{% endif %}
+</body></html>

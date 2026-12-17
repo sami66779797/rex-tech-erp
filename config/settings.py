@@ -43,7 +43,12 @@ INSTALLED_APPS = [
     "projects",
     "assets",
     "documents",
+    "web",
 ]
+
+LOGIN_URL = "login"
+LOGIN_REDIRECT_URL = "home"
+LOGOUT_REDIRECT_URL = "login"
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",

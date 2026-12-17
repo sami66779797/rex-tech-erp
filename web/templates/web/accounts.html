@@ -1,0 +1,13 @@
+{% extends "web/base.html" %}
+{% block content %}
+<div class="bar"><a class="btn pri" href="{% url 'account_new' %}{% if group %}?group={{ group }}{% endif %}">+ New account</a>
+ <form method="get" style="display:flex;gap:8px;margin-left:auto;align-items:center">{% if group %}<input type="hidden" name="group" value="{{ group }}">{% endif %}
+  <label style="display:flex;gap:6px;align-items:center;white-space:nowrap"><input type="checkbox" name="main" value="1" style="width:auto" {% if show_main %}checked{% endif %} onchange="this.form.submit()"> Show main accounts</label><input type="hidden" name="f" value="1">
+  <input name="q" value="{{ q }}" placeholder="Search code, name or phone" style="max-width:240px"><button>Search</button></form></div>
+<div class="bar"><div class="chips"><a href="?" class="{% if not group %}on{% endif %}">All</a>{% for k, n in groups %}<a href="?group={{ k }}" class="{% if group == k %}on{% endif %}">{{ n }}</a>{% endfor %}</div></div>
+<div class="scroll"><table><thead><tr><th>Acc #</th><th>Name</th><th>Type</th><th class="n">Debit</th><th class="n">Credit</th><th class="n">Balance</th><th>Phone</th><th></th></tr></thead><tbody>
+{% for r in rows %}<tr class="click {% if r.a.is_main %}main{% endif %}" data-href="{% url 'statement' r.a.code %}"><td>{{ r.a.code }}</td><td>{{ r.a.name }}{% if not r.a.active %} <span class="tag">inactive</span>{% endif %}</td><td>{{ r.a.get_group_display }}</td><td class="n">{{ r.debit|floatformat:"2g" }}</td><td class="n">{{ r.credit|floatformat:"2g" }}</td><td class="n {% if r.balance < 0 %}neg{% endif %}">{{ r.balance|floatformat:"2g" }}</td><td>{{ r.a.phone }}</td><td><a href="{% url 'account_edit' r.a.code %}">Edit</a></td></tr>
+{% empty %}<tr><td colspan="8" class="muted">No accounts match.</td></tr>{% endfor %}
+</tbody></table></div>
+<p class="muted">Balance = debit minus credit. A customer with a positive balance owes you; a supplier with a negative balance is owed. Click a row for its statement.</p>
+{% endblock %}
