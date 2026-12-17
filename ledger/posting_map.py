@@ -15,6 +15,16 @@ ITEM_TYPES = {
 }
 
 DISCOUNT_GIVEN = "7090001"
+INTERNAL_USE = "6050003"
+PRODUCTION_WIP = "3310001"
+DEFAULT_CASH = "5300001"
+CASH_CUSTOMER = "4110001"
+
+# New sub-accounts go under this main account when you only pick the account type.
+GROUP_DEFAULT_MAIN = {
+    "customer": "411", "supplier": "401", "cash": "530", "bank": "512", "employee": "421",
+    "asset": "226", "stock": "371", "income": "713", "expense": "626", "capital": "101", "other": "540",
+}
 OPENING_BALANCES = "1210001"
 STOCK_ADJUSTMENTS = "6550001"
 
@@ -51,7 +61,7 @@ DEFAULT_SUB_ACCOUNTS = [
     ("4110001", "Cash customer"), ("4210001", "Salaries payable"),
     ("5120001", "Bank account USD"), ("5300001", "Main cash box"), ("5300002", "Petty cash"),
     ("6010001", "Freight and customs on purchases"), ("6050001", "Cost of merchandise sold"),
-    ("6050002", "Cost of manufactured products sold"), ("6210001", "Subcontractors and bought-in services"),
+    ("6050002", "Cost of manufactured products sold"), ("6050003", "Stock used internally (services, own use)"), ("6210001", "Subcontractors and bought-in services"),
     ("6250001", "Rent"), ("6260001", "Electricity and generator"), ("6260002", "Transport and delivery"),
     ("6310001", "Salaries, monthly staff"), ("6310002", "Daily wages"), ("6550001", "Stock adjustments"),
     ("6730001", "Bank charges"),

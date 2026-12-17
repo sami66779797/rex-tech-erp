@@ -33,7 +33,7 @@ class DocumentAdmin(admin.ModelAdmin):
         (None, {"fields": ("type", "number", "status", "date", "due_date", "account", "project", "reference", "note")}),
         ("Invoices", {"fields": ("warehouse", "price_category", "header_discount")}),
         ("Receipts and payments", {"fields": ("cash_account", "amount")}),
-        ("Stock in / out", {"fields": ("offset_account",)}),
+        ("Stock in / out", {"fields": ("purpose", "offset_account")}),
         ("Journal entry this document posted", {"fields": ("entry_preview",)}),
     )
 

@@ -29,20 +29,32 @@ class Account(models.Model):
     Customers, suppliers, cash boxes, banks and staff are all sub-accounts.
     """
 
-    code = models.CharField(max_length=10, unique=True)
+    group = models.CharField(
+        "account type", max_length=20, choices=AccountGroup.choices, default=AccountGroup.CUSTOMER,
+        help_text="Pick the type (customer, supplier, cash box...). The main account and the code are then filled in for you.",
+    )
+    code = models.CharField(
+        max_length=10, unique=True, blank=True,
+        help_text="Leave empty: it is made automatically from the main account (e.g. 411 + 0003 = 4110003).",
+    )
     name = models.CharField(max_length=200)
-    is_main = models.BooleanField(default=False)
+    is_main = models.BooleanField(
+        "main account (heading)", default=False,
+        help_text="Tick only to add a new 3-digit heading. Customers, suppliers, cash boxes and staff are never main accounts.",
+    )
     parent = models.ForeignKey(
         "self", null=True, blank=True, on_delete=models.PROTECT, related_name="children",
-        limit_choices_to={"is_main": True},
+        limit_choices_to={"is_main": True}, verbose_name="main account",
+        help_text="Filled from the account type if left empty. Change it only for a different heading (e.g. 512 Banks).",
     )
-    group = models.CharField(max_length=20, choices=AccountGroup.choices, default=AccountGroup.OTHER)
     phone = models.CharField(max_length=50, blank=True)
     email = models.EmailField(blank=True)
     address = models.CharField(max_length=250, blank=True)
     contact = models.CharField(max_length=120, blank=True)
-    payment_days = models.PositiveIntegerField(default=0)
-    credit_limit = models.DecimalField(max_digits=14, decimal_places=2, default=ZERO)
+    payment_days = models.PositiveIntegerField(
+        default=0, help_text="Days the customer or supplier has to pay. Sets the invoice due date.")
+    credit_limit = models.DecimalField(
+        max_digits=14, decimal_places=2, default=ZERO, help_text="USD. The to-do list warns when a customer owes more.")
     active = models.BooleanField(default=True)
     notes = models.TextField(blank=True)
 
@@ -56,7 +68,21 @@ class Account(models.Model):
     def account_class(self):
         return self.code[:1]
 
+    def fill_defaults(self):
+        """Pick the main account from the type and the next free code, when left empty."""
+        from .posting_map import GROUP_DEFAULT_MAIN
+
+        if self.is_main:
+            return
+        if not self.parent_id and self.group in GROUP_DEFAULT_MAIN:
+            self.parent = Account.objects.filter(code=GROUP_DEFAULT_MAIN[self.group], is_main=True).first()
+        if self.parent_id:
+            self.group = self.parent.group
+        if self.parent_id and not self.code:
+            self.code = Account.next_code(self.parent.code)
+
     def clean(self):
+        self.fill_defaults()
         if self.is_main:
             if not (len(self.code) == 3 and self.code.isdigit() and self.code[0] in "1234567"):
                 raise ValidationError({"code": "A main account code is 3 digits starting with its class (1 to 7)."})
@@ -69,8 +95,7 @@ class Account(models.Model):
                 raise ValidationError({"code": f"Sub-account code must be {self.parent.code} followed by 4 digits."})
 
     def save(self, *args, **kwargs):
-        if not self.is_main and self.parent_id and self.group == AccountGroup.OTHER:
-            self.group = self.parent.group
+        self.fill_defaults()
         super().save(*args, **kwargs)
 
     @classmethod

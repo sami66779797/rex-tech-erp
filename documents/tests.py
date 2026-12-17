@@ -144,3 +144,46 @@ class PostingRuleTests(TestCase):
         self.assertEqual((a.number, b.number), ("SI-0001", "SI-0002"))
         self.assertEqual(Account.next_code("411"), "4110003")
         self.assertEqual(Item.next_code("merch"), "3710002")
+
+
+class EasyEntryTests(TestCase):
+    def setUp(self):
+        call_command("seed_chart", verbosity=0)
+
+    def test_account_code_from_type(self):
+        c1 = Account.objects.create(name="New customer", group="customer")
+        c2 = Account.objects.create(name="Another", group="customer")
+        s = Account.objects.create(name="New supplier", group="supplier")
+        self.assertEqual((c1.code, c2.code, s.code), ("4110002", "4110003", "4010001"))
+        self.assertEqual(c1.parent.code, "411")
+        c3 = Account(name="Via form", group="customer")
+        c3.full_clean()
+        self.assertEqual(c3.code, "4110004")
+
+    def test_staff_gets_pay_account(self):
+        from projects.models import Staff
+        st = Staff.objects.create(name="Ali")
+        self.assertEqual(st.account.code, "4210002")
+        self.assertEqual(st.account.group, "employee")
+
+    def test_item_code_and_document_defaults(self):
+        it = Item.objects.create(name="PLA black", type="merch")
+        self.assertEqual(it.code, "3710001")
+        rv = Document.objects.create(type="RV", date=date(2026, 1, 1))
+        self.assertEqual(rv.cash_account.code, "5300001")
+        si = Document.objects.create(type="SI", date=date(2026, 1, 1))
+        self.assertEqual((si.account.code, si.warehouse.code), ("4110001", "MAIN"))
+
+    def test_internal_use_of_resale_stock(self):
+        it = Item.objects.create(name="PLA black", type="merch")
+        sup = Account.objects.create(name="S", group="supplier")
+        pi = Document.objects.create(type="PI", date=date(2026, 1, 1), account=sup)
+        DocumentLine.objects.create(document=pi, item=it, qty=10, price=9)
+        post(pi)
+        use = Document.objects.create(type="AO", date=date(2026, 1, 2))  # purpose defaults to internal use
+        DocumentLine.objects.create(document=use, item=it, qty=2)
+        post(use)
+        self.assertEqual(use.offset_account.code, "6050003")
+        line = use.journal_entry.lines.get(account__code="6050003")
+        self.assertEqual((line.debit, line.business_line), (D("18.00"), "services"))
+        self.assertEqual(it.on_hand(), D("8"))

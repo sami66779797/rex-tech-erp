@@ -14,8 +14,9 @@ class AccountAdmin(admin.ModelAdmin):
     search_fields = ("code", "name", "phone", "contact")
     autocomplete_fields = ("parent",)
     fieldsets = (
-        (None, {"fields": ("parent", "code", "name", "is_main", "group", "active")}),
+        (None, {"fields": ("group", "name", "parent", "code", "active")}),
         ("Contact and terms", {"fields": ("contact", "phone", "email", "address", "payment_days", "credit_limit", "notes")}),
+        ("Advanced", {"classes": ("collapse",), "fields": ("is_main",)}),
     )
 
     @admin.display(description="Balance (Dr +)")

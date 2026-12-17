@@ -16,7 +16,8 @@ class Staff(models.Model):
     kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.MONTHLY)
     daily_rate = models.DecimalField(max_digits=10, decimal_places=2, default=ZERO)
     account = models.ForeignKey(
-        "ledger.Account", null=True, blank=True, on_delete=models.SET_NULL, help_text="Pay account under 421 (later)."
+        "ledger.Account", null=True, blank=True, on_delete=models.SET_NULL, verbose_name="pay account",
+        help_text="Leave empty: a pay account under 421 Staff pay due is created for this person when you save.",
     )
     active = models.BooleanField(default=True)
 
@@ -26,6 +27,13 @@ class Staff(models.Model):
 
     def __str__(self):
         return self.name
+
+    def save(self, *args, **kwargs):
+        if not self.account_id:
+            from ledger.models import Account
+
+            self.account = Account.objects.create(name=self.name, group="employee")
+        super().save(*args, **kwargs)
 
 
 class Project(models.Model):

@@ -188,7 +188,8 @@ def compute(doc, state):
                 cost = state.take(l.item_id, l.qty)
                 moves.append(dict(item_id=l.item_id, qty=-l.qty, value=-cost))
                 J(acc(m["stock"]), cr=cost, memo=l.item.name, line=m["line"])
-                J(doc.offset_account, dr=cost, memo=l.item.name)
+                use_line = ("projects" if proj else "services") if doc.purpose == "internal" else ""
+                J(doc.offset_account, dr=cost, memo=l.item.name, line=use_line)
     dr = sum((x["debit"] for x in jl), ZERO)
     cr = sum((x["credit"] for x in jl), ZERO)
     if dr != cr:

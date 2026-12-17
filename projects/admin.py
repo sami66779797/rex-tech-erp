@@ -38,6 +38,7 @@ class ProjectAdmin(admin.ModelAdmin):
 
 @admin.register(Staff)
 class StaffAdmin(admin.ModelAdmin):
-    list_display = ("name", "role", "kind", "daily_rate", "active")
+    list_display = ("name", "role", "kind", "daily_rate", "account", "active")
+    readonly_fields = ("account",)
     list_filter = ("kind", "active")
     search_fields = ("name",)

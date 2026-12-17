@@ -32,29 +32,48 @@ class Document(models.Model):
         DRAFT = "draft", "Draft"
         POSTED = "posted", "Posted"
 
+    class Purpose(models.TextChoices):
+        INTERNAL = "internal", "Used in our services / own use"
+        PRODUCTION = "production", "Issued to production"
+        WRITE_OFF = "write_off", "Damaged, lost or count difference"
+        OPENING = "opening", "Opening stock"
+        FINISHED = "finished", "Finished products from production"
+
     type = models.CharField(max_length=2, choices=DocType.choices)
+    purpose = models.CharField(
+        max_length=12, choices=Purpose.choices, blank=True,
+        help_text="Stock in / out only. Picks the other account for you: internal use goes to 6050003, "
+                  "production to 3310001, damage and count differences to 6550001.",
+    )
     number = models.CharField(max_length=20, blank=True, db_index=True)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.DRAFT)
     date = models.DateField()
     due_date = models.DateField(null=True, blank=True)
     account = models.ForeignKey(
         "ledger.Account", null=True, blank=True, on_delete=models.PROTECT, related_name="documents",
-        help_text="Customer, supplier or other party. For a cash sale, the cash box.",
+        verbose_name="party",
+        help_text="Sales: the customer (empty = Cash customer). Purchases: the supplier. Payments: who you pay, "
+                  "a supplier or an expense such as 6250001 Rent or 6310002 Daily wages.",
     )
     cash_account = models.ForeignKey(
         "ledger.Account", null=True, blank=True, on_delete=models.PROTECT, related_name="+",
-        help_text="Receipts and payments: the cash box or bank.",
+        verbose_name="cash box or bank",
+        help_text="Receipts and payments only. Empty = 5300001 Main cash box.",
     )
     offset_account = models.ForeignKey(
         "ledger.Account", null=True, blank=True, on_delete=models.PROTECT, related_name="+",
-        help_text="Stock in/out: the other side of the entry.",
+        verbose_name="other account",
+        help_text="Stock in / out only. Filled from the purpose; change it only if you know you need another.",
     )
     warehouse = models.ForeignKey("stock.Warehouse", null=True, blank=True, on_delete=models.PROTECT)
-    project = models.ForeignKey("projects.Project", null=True, blank=True, on_delete=models.SET_NULL)
+    project = models.ForeignKey(
+        "projects.Project", null=True, blank=True, on_delete=models.SET_NULL,
+        help_text="Tag the project this belongs to. Its revenue or cost then shows on the project.")
     price_category = models.PositiveSmallIntegerField(default=1, choices=[(1, "Price 1"), (2, "Price 2")])
     reference = models.CharField(max_length=60, blank=True)
     note = models.CharField(max_length=250, blank=True)
-    header_discount = models.DecimalField(max_digits=14, decimal_places=2, default=ZERO)
+    header_discount = models.DecimalField(
+        "invoice discount", max_digits=14, decimal_places=2, default=ZERO, help_text="USD off the whole invoice.")
     amount = models.DecimalField(max_digits=14, decimal_places=2, default=ZERO, help_text="Receipts and payments.")
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -71,7 +90,37 @@ class Document(models.Model):
     def __str__(self):
         return f"{self.number or 'draft ' + self.get_type_display()}"
 
+    def fill_defaults(self):
+        """Suggest the accounts and warehouse a document normally uses, when left empty."""
+        from ledger.models import Account
+        from ledger.posting_map import (
+            CASH_CUSTOMER, DEFAULT_CASH, INTERNAL_USE, OPENING_BALANCES, PRODUCTION_WIP, STOCK_ADJUSTMENTS,
+        )
+        from stock.models import Warehouse
+
+        def A(code):
+            return Account.objects.filter(code=code).first()
+
+        if self.type in STOCK_TYPES and not self.warehouse_id:
+            self.warehouse = Warehouse.objects.order_by("pk").first()
+        if self.type in VOUCHER_TYPES and not self.cash_account_id:
+            self.cash_account = A(DEFAULT_CASH)
+        if self.type == DocType.SALES_INVOICE and not self.account_id:
+            self.account = A(CASH_CUSTOMER)
+        if self.type in (DocType.STOCK_IN, DocType.STOCK_OUT):
+            if not self.purpose:
+                self.purpose = self.Purpose.INTERNAL if self.type == DocType.STOCK_OUT else self.Purpose.OPENING
+            if not self.offset_account_id:
+                self.offset_account = A({
+                    self.Purpose.INTERNAL: INTERNAL_USE, self.Purpose.PRODUCTION: PRODUCTION_WIP,
+                    self.Purpose.FINISHED: PRODUCTION_WIP, self.Purpose.OPENING: OPENING_BALANCES,
+                }.get(self.purpose, STOCK_ADJUSTMENTS))
+        if self.type in INVOICE_TYPES and not self.due_date and self.account_id:
+            from datetime import timedelta
+            self.due_date = self.date + timedelta(days=self.account.payment_days or 0)
+
     def save(self, *args, **kwargs):
+        self.fill_defaults()
         if not self.number:
             with transaction.atomic():
                 self.number = NumberSeries.next(self.type)

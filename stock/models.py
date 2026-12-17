@@ -27,9 +27,13 @@ class Warehouse(models.Model):
 class Item(models.Model):
     """Anything bought or sold. Always counted in single pieces (no packs)."""
 
-    code = models.CharField(max_length=20, unique=True)
-    name = models.CharField(max_length=200)
-    type = models.CharField(max_length=10, choices=ItemType.choices, default=ItemType.MERCHANDISE)
+    code = models.CharField(max_length=20, unique=True, blank=True,
+                            help_text="Leave empty: made automatically from the type (e.g. 3710004).")
+    name = models.CharField("description", max_length=200)
+    type = models.CharField(
+        max_length=10, choices=ItemType.choices, default=ItemType.MERCHANDISE,
+        help_text="Decides the sales, stock and cost accounts. An item kept for resale can still be used in "
+                  "your own services: issue it with a Stock out, purpose 'Used in our services'.")
     category = models.CharField(max_length=80, blank=True)
     unit = models.CharField(max_length=20, blank=True, default="pc")
     price1 = models.DecimalField("price 1 (retail)", max_digits=14, decimal_places=2, default=ZERO)
@@ -46,6 +50,11 @@ class Item(models.Model):
 
     def __str__(self):
         return f"{self.code} {self.name}"
+
+    def save(self, *args, **kwargs):
+        if not self.code:
+            self.code = Item.next_code(self.type)
+        super().save(*args, **kwargs)
 
     @property
     def is_stocked(self):
