@@ -1,7 +1,7 @@
 {% load static %}<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{% block title %}REX TECH ERP{% endblock %}</title>
-<link rel="stylesheet" href="{% static 'web/app.css' %}"></head>
+<link rel="stylesheet" href="{% static 'web/app.css' %}?v={{ ASSET_V }}"></head>
 <body>
 <header>
  <div class="top"><div class="logo"><img alt="REX TECH" src="{% static 'web/logo.webp' %}"></div>

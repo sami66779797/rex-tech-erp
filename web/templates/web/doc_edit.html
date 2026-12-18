@@ -25,4 +25,4 @@
 {{ data|json_script:"doc-data" }}
 {% endblock %}
 {% block scripts %}<script>window.DOC_ID={{ d.pk|default:"null" }};window.PREVIEW_URL="{% url 'doc_preview' %}";</script>
-<script src="{% static 'web/doc.js' %}"></script>{% endblock %}
+<script src="{% static 'web/doc.js' %}?v={{ ASSET_V }}"></script>{% endblock %}
