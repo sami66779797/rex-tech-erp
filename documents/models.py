@@ -15,11 +15,22 @@ class DocType(models.TextChoices):
     JOURNAL = "JV", "Journal entry"
     STOCK_IN = "AI", "Stock in"
     STOCK_OUT = "AO", "Stock out"
+    LANDED_COST = "LC", "Landed cost"
+    OPENING = "OB", "Opening balances"
 
 
 INVOICE_TYPES = {DocType.SALES_INVOICE, DocType.PURCHASE_INVOICE}
 VOUCHER_TYPES = {DocType.RECEIPT, DocType.PAYMENT}
-STOCK_TYPES = {DocType.SALES_INVOICE, DocType.PURCHASE_INVOICE, DocType.STOCK_IN, DocType.STOCK_OUT}
+STOCK_TYPES = {DocType.SALES_INVOICE, DocType.PURCHASE_INVOICE, DocType.STOCK_IN, DocType.STOCK_OUT,
+               DocType.LANDED_COST}
+
+
+class SplitMethod(models.TextChoices):
+    VOLUME = "volume", "By volume (sea freight)"
+    WEIGHT = "weight", "By weight (air freight)"
+    QUANTITY = "quantity", "By quantity (pieces)"
+    VALUE = "value", "By purchase value"
+    MANUAL = "manual", "Manual percentages"
 
 
 class Document(models.Model):
@@ -74,7 +85,14 @@ class Document(models.Model):
     note = models.CharField(max_length=250, blank=True)
     header_discount = models.DecimalField(
         "invoice discount", max_digits=14, decimal_places=2, default=ZERO, help_text="USD off the whole invoice.")
-    amount = models.DecimalField(max_digits=14, decimal_places=2, default=ZERO, help_text="Receipts and payments.")
+    amount = models.DecimalField(max_digits=14, decimal_places=2, default=ZERO,
+                                 help_text="Receipts, payments and landed costs.")
+    split_method = models.CharField(
+        max_length=10, choices=SplitMethod.choices, blank=True,
+        help_text="Landed costs: how the amount is shared over the purchased items.")
+    landed_invoices = models.ManyToManyField(
+        "self", symmetrical=False, blank=True, related_name="landed_costs",
+        help_text="Landed costs: the purchase invoices this freight or fee was paid for.")
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -115,6 +133,8 @@ class Document(models.Model):
                     self.Purpose.INTERNAL: INTERNAL_USE, self.Purpose.PRODUCTION: PRODUCTION_WIP,
                     self.Purpose.FINISHED: PRODUCTION_WIP, self.Purpose.OPENING: OPENING_BALANCES,
                 }.get(self.purpose, STOCK_ADJUSTMENTS))
+        if self.type == DocType.LANDED_COST and not self.split_method:
+            self.split_method = SplitMethod.VOLUME
         if self.type in INVOICE_TYPES and not self.due_date and self.account_id:
             from datetime import timedelta
             self.due_date = self.date + timedelta(days=self.account.payment_days or 0)
@@ -133,9 +153,9 @@ class Document(models.Model):
     def total(self):
         if self.type in INVOICE_TYPES:
             return self.subtotal() - self.header_discount
-        if self.type in VOUCHER_TYPES:
+        if self.type in VOUCHER_TYPES or self.type == DocType.LANDED_COST:
             return self.amount
-        if self.type == DocType.JOURNAL:
+        if self.type in (DocType.JOURNAL, DocType.OPENING):
             return sum((l.debit for l in self.lines.all()), ZERO)
         return sum((abs(m.value) for m in self.stock_moves.all()), ZERO)
 
@@ -168,6 +188,14 @@ class DocumentLine(models.Model):
 
     def net(self):
         return (self.qty * self.price * (1 - self.discount_pct / 100)).quantize(CENT)
+
+
+class LandedShare(models.Model):
+    """Manual percentage of a landed cost given to one purchase invoice line."""
+
+    document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name="landed_shares")
+    invoice_line = models.ForeignKey(DocumentLine, on_delete=models.CASCADE, related_name="+")
+    percent = models.DecimalField(max_digits=7, decimal_places=3)
 
 
 class Allocation(models.Model):

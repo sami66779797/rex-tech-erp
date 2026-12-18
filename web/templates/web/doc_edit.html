@@ -17,6 +17,7 @@
  <div class="bar" style="margin-top:14px;position:sticky;bottom:8px;box-shadow:0 2px 10px #0002">
   <button type="submit" class="pri" data-action="post">{% if posted %}Save changes{% else %}Save and post{% endif %}</button>
   <button type="submit" data-action="post" data-then="new">{% if posted %}Save{% else %}Post{% endif %} and new</button>
+  <button type="submit" data-action="post" data-then="print" title="Saves, posts and opens the printable copy">{% if posted %}Save{% else %}Post{% endif %} and print</button>
   {% if not posted %}<button type="submit" data-action="draft">Save as draft</button>{% endif %}
   <span class="muted" style="margin-left:auto">Ctrl+S saves and posts</span>
  </div>

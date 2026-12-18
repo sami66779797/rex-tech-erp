@@ -21,10 +21,10 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from ledger.models import Account, CompanySettings, JournalEntry, JournalLine
-from ledger.posting_map import DISCOUNT_GIVEN, ITEM_TYPES
+from ledger.posting_map import DISCOUNT_GIVEN, ITEM_TYPES, OPENING_BALANCES
 from stock.models import StockMove
 
-from .models import STOCK_TYPES, VOUCHER_TYPES, Document, DocType
+from .models import STOCK_TYPES, DocumentLine, VOUCHER_TYPES, Document, DocType, SplitMethod
 
 ZERO = Decimal("0")
 CENT = Decimal("0.01")
@@ -74,6 +74,54 @@ def acc(code):
     return a
 
 
+def stock_date(doc):
+    """Date a document's stock effect belongs to. A landed cost belongs to its purchases' date,
+    so sales made after the purchase carry the full unit cost."""
+    if doc.type == DocType.LANDED_COST:
+        dates = [d for d in doc.landed_invoices.values_list("date", flat=True)]
+        return min(dates) if dates else doc.date
+    return doc.date
+
+
+def landed_shares(doc):
+    """[(purchase invoice line, share of doc.amount)] for a landed cost document."""
+    lines = list(DocumentLine.objects.filter(document__in=doc.landed_invoices.all())
+                 .select_related("item", "document").order_by("document__date", "document_id", "id"))
+    if not lines:
+        raise ValidationError("Pick the purchase invoice(s) this cost was paid for.")
+    m = doc.split_method
+    if m == SplitMethod.MANUAL:
+        pct = {s.invoice_line_id: s.percent for s in doc.landed_shares.all()}
+        if sum(pct.values(), ZERO) != 100:
+            raise ValidationError(f"Manual percentages add up to {sum(pct.values(), ZERO)}%, not 100%.")
+        basis = [pct.get(l.id, ZERO) for l in lines]
+    elif m == SplitMethod.VOLUME:
+        missing = sorted({l.item.name for l in lines if l.item.volume_m3 <= 0})
+        if missing:
+            raise ValidationError("Package size is missing on: " + ", ".join(missing) + ". Add it on the item, or split another way.")
+        basis = [l.qty * l.item.volume_m3 for l in lines]
+    elif m == SplitMethod.WEIGHT:
+        missing = sorted({l.item.name for l in lines if l.item.weight_kg <= 0})
+        if missing:
+            raise ValidationError("Package weight is missing on: " + ", ".join(missing) + ". Add it on the item, or split another way.")
+        basis = [l.qty * l.item.weight_kg for l in lines]
+    elif m == SplitMethod.QUANTITY:
+        basis = [l.qty for l in lines]
+    elif m == SplitMethod.VALUE:
+        basis = [l.net() for l in lines]
+    else:
+        raise ValidationError("Choose how to share the cost.")
+    total = sum(basis, ZERO)
+    if total <= 0:
+        raise ValidationError("Nothing to share the cost over.")
+    shares, left = [], doc.amount
+    for i, (l, b) in enumerate(zip(lines, basis)):
+        s = left if i == len(lines) - 1 else q2(doc.amount * b / total)
+        left -= s
+        shares.append((l, s))
+    return shares
+
+
 def validate(doc):
     lock = CompanySettings.get().lock_date
     if lock and doc.date <= lock:
@@ -85,7 +133,7 @@ def validate(doc):
     if doc.type in (DocType.SALES_INVOICE, DocType.PURCHASE_INVOICE):
         if not doc.account:
             raise ValidationError("Choose the customer or supplier.")
-    if doc.type in STOCK_TYPES:
+    if doc.type in STOCK_TYPES and doc.type != DocType.LANDED_COST:
         if not lines or any(l.item_id is None for l in lines):
             raise ValidationError("Every line needs an item.")
         if any(l.qty <= 0 for l in lines):
@@ -111,6 +159,16 @@ def validate(doc):
                          .filter(payment__status=Document.Status.POSTED)), ZERO)
             if a.amount > inv.total() - other:
                 raise ValidationError(f"Allocation on {inv.number} is more than what is open on it.")
+    if doc.type == DocType.LANDED_COST:
+        if not doc.account:
+            raise ValidationError("Choose who was paid: the freight company (as a supplier) or the cash box.")
+        if doc.amount <= 0:
+            raise ValidationError("Enter the amount.")
+        if doc.landed_invoices.exclude(type=DocType.PURCHASE_INVOICE, status=Document.Status.POSTED).exists():
+            raise ValidationError("Only posted purchase invoices can carry a landed cost.")
+        landed_shares(doc)
+    if doc.type == DocType.OPENING and not any(l.debit or l.credit for l in lines):
+        raise ValidationError("Enter at least one opening balance.")
     if doc.type == DocType.JOURNAL:
         if len(lines) < 2 or any(l.account_id is None or l.account.is_main for l in lines):
             raise ValidationError("A journal entry needs at least two lines on sub-accounts.")
@@ -173,6 +231,25 @@ def compute(doc, state):
     elif t == DocType.JOURNAL:
         for l in lines:
             J(l.account, dr=l.debit, cr=l.credit, memo=l.memo or doc.note)
+    elif t == DocType.OPENING:
+        for l in lines:
+            J(l.account, dr=l.debit, cr=l.credit, memo=l.memo or "Opening balance")
+        diff = sum((l.debit - l.credit for l in lines), ZERO)
+        if diff:
+            J(acc(OPENING_BALANCES), dr=-diff if diff < 0 else ZERO, cr=diff if diff > 0 else ZERO,
+              memo="Opening balances, other side")
+    elif t == DocType.LANDED_COST:
+        J(doc.account, cr=doc.amount, memo=doc.note or f"Landed cost {doc.number}")
+        sd = stock_date(doc)
+        for l, share in landed_shares(doc):
+            m = ITEM_TYPES[l.item.type]
+            memo = f"{doc.note or 'Landed cost'} on {l.document.number} {l.item.name}"
+            if l.item.is_stocked:
+                state.add(l.item_id, ZERO, share)
+                moves.append(dict(item_id=l.item_id, qty=ZERO, value=share, date=sd, warehouse_id=l.document.warehouse_id))
+                J(acc(m["stock"]), dr=share, memo=memo, line=m["line"])
+            else:
+                J(acc(m["purchase"]), dr=share, memo=memo, line=m["line"])
     elif t in (DocType.STOCK_IN, DocType.STOCK_OUT):
         for l in lines:
             if not l.item.is_stocked:
@@ -202,7 +279,7 @@ def _write(doc, state):
     entry = JournalEntry.objects.create(date=doc.date, number=doc.number, memo=doc.note, document=doc)
     JournalLine.objects.bulk_create(JournalLine(entry=entry, **x) for x in jl)
     StockMove.objects.bulk_create(
-        StockMove(document=doc, date=doc.date, warehouse_id=doc.warehouse_id, **m) for m in moves
+        StockMove(document=doc, **{"date": doc.date, "warehouse_id": doc.warehouse_id, **m}) for m in moves
     )
 
 
@@ -213,10 +290,11 @@ def _clear(doc):
 
 def _repost_stock_from(date, include=None):
     """Re-post every posted stock document dated on or after `date`, in order."""
-    docs = list(Document.objects.filter(status=Document.Status.POSTED, type__in=STOCK_TYPES, date__gte=date))
+    docs = [d for d in Document.objects.filter(status=Document.Status.POSTED, type__in=STOCK_TYPES)
+            if stock_date(d) >= date]
     if include is not None and include not in docs:
         docs.append(include)
-    docs.sort(key=lambda d: (d.date, d.pk))
+    docs.sort(key=lambda d: (stock_date(d), d.type == DocType.LANDED_COST, d.pk))
     for d in docs:
         _clear(d)
     state = StockState.before(date)
@@ -233,7 +311,7 @@ def post(doc):
     doc.status = Document.Status.POSTED
     doc.save(update_fields=["status", "updated_at"])
     if doc.type in STOCK_TYPES:
-        _repost_stock_from(doc.date, include=doc)
+        _repost_stock_from(stock_date(doc), include=doc)
     else:
         _write(doc, StockState())
 
@@ -246,11 +324,15 @@ def unpost(doc):
     if doc.type in (DocType.SALES_INVOICE, DocType.PURCHASE_INVOICE) and doc.settled_by.filter(
             payment__status=Document.Status.POSTED).exists():
         raise ValidationError(f"{doc.number} is settled by a receipt or payment; un-post that first.")
+    lc = doc.landed_costs.filter(status=Document.Status.POSTED).first()
+    if lc:
+        raise ValidationError(f"Landed cost {lc.number} is spread over {doc.number}; un-post it first.")
+    sd = stock_date(doc)
     _clear(doc)
     doc.status = Document.Status.DRAFT
     doc.save(update_fields=["status", "updated_at"])
     if doc.type in STOCK_TYPES:
-        _repost_stock_from(doc.date)
+        _repost_stock_from(sd)
 
 
 @transaction.atomic
@@ -260,5 +342,7 @@ def repost_all():
     JournalEntry.objects.filter(document__isnull=False).delete()
     StockMove.objects.all().delete()
     state = StockState()
-    for d in Document.objects.filter(status=Document.Status.POSTED).order_by("date", "pk"):
+    docs = list(Document.objects.filter(status=Document.Status.POSTED))
+    docs.sort(key=lambda d: (stock_date(d), d.type == DocType.LANDED_COST, d.pk))
+    for d in docs:
         _write(d, state)

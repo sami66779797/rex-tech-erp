@@ -10,7 +10,7 @@ const r2 = n => Math.round(n * 100) / 100;
 const fmt = n => r2(n).toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const ACC = Object.fromEntries(DATA.accounts.map(a => [a.code, a]));
 const ITEM = Object.fromEntries(DATA.items.map(i => [i.code, i]));
-const isInv = T === "SI" || T === "PI", isV = T === "RV" || T === "PV", isAdj = T === "AI" || T === "AO";
+const isInv = T === "SI" || T === "PI", isV = T === "RV" || T === "PV", isAdj = T === "AI" || T === "AO", isJ = T === "JV" || T === "OB", isLC = T === "LC";
 const tip = t => `<span class="tip" tabindex="0" data-tip="${esc(t)}">i</span>`;
 
 /* datalists */
@@ -20,7 +20,7 @@ document.body.insertAdjacentHTML("beforeend",
   `<datalist id="dl-proj">${DATA.projects.map(p => `<option value="${esc(p.code)}">${esc(p.name)}</option>`).join("")}</datalist>`);
 /* suggestions per field: shown in the account list first */
 const groupList = groups => `<datalist id="dl-${groups.join("-")}">${DATA.accounts.filter(a => groups.includes(a.group)).map(a => `<option value="${esc(a.code)}">${esc(a.name)}</option>`).join("")}</datalist>`;
-const LISTS = {SI: ["customer", "cash", "bank"], PI: ["supplier", "cash", "bank"], RV: ["customer", "other"], PV: ["supplier", "expense", "employee", "other"]};
+const LISTS = {SI: ["customer", "cash", "bank"], PI: ["supplier", "cash", "bank"], RV: ["customer", "other"], PV: ["supplier", "expense", "employee", "other"], LC: ["supplier", "cash", "bank", "other"]};
 const CASHL = ["cash", "bank"];
 document.body.insertAdjacentHTML("beforeend", (LISTS[T] ? groupList(LISTS[T]) : "") + groupList(CASHL));
 
@@ -37,6 +37,13 @@ function draw() {
   if (T === "PI") h += accField("account", "Supplier", "Pick the supplier. Pick a cash box instead if you paid on the spot.", "dl-" + LISTS.PI.join("-"));
   if (T === "RV") h += accField("account", "Received from", "Usually a customer. Its open invoices appear below so you can tick what is paid.", "dl-" + LISTS.RV.join("-"));
   if (T === "PV") h += accField("account", "Paid to", "A supplier (its open bills appear below), or an expense such as 6250001 Rent, 6260001 Electricity, 6310002 Daily wages.", "dl-" + LISTS.PV.join("-"));
+  if (isLC) {
+    h += accField("account", "Paid to", "The freight, shipping or delivery company (as a supplier, so you pay it later with a Payment), or a cash box or bank if you paid on the spot.", "dl-" + LISTS.LC.join("-"));
+    h += `<div><label>Amount (USD)</label><input type="number" step="0.01" data-k="amount" value="${esc(S.amount)}"></div>`;
+    h += `<div class="span2"><label>Share it ${tip("By volume: sea freight, uses each item's package size. By weight: air freight, uses package weight. By quantity: same amount per piece. By purchase value: in proportion to what each line cost. Manual: type a percentage per line.")}</label>
+      <select data-k="split_method">${DATA.splits.map(([k, n]) => `<option value="${k}" ${S.split_method === k ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></div>`;
+    h += `<div><label>Their invoice no</label><input data-k="reference" value="${esc(S.reference)}"></div>`;
+  }
   if (isV) {
     h += `<div><label>${T === "RV" ? "Into" : "From"} cash box or bank ${tip("Which cash box or bank account the money moved through.")}</label><input data-k="cash_account" list="dl-cash-bank" value="${esc(S.cash_account)}"><div class="accname">${esc((ACC[S.cash_account] || {}).name || "")}</div></div>`;
     h += `<div><label>Amount (USD)</label><input type="number" step="0.01" data-k="amount" value="${esc(S.amount)}"></div>`;
@@ -76,7 +83,9 @@ function draw() {
         <div class="totals"><div><span>Sub total</span><span>${fmt(sub)}</span></div><div><span>Discount (USD)</span><span><input data-k="header_discount" type="number" step="0.01" value="${esc(S.header_discount)}" style="width:110px;text-align:right"></span></div><div class="net"><span>Net</span><span>${fmt(sub - num(S.header_discount))}</span></div></div></div>`;
     }
   }
-  if (T === "JV") {
+  if (isLC) h += drawLC();
+  if (isJ) {
+    if (T === "OB") h += `<p class="muted">One line per account with its balance on the start day. Customers and cash on the debit side, suppliers, staff and loans on the credit side. You don't need to balance it: the difference goes to 1210001 Opening balances (capital).</p>`;
     const dr = S.lines.reduce((t, l) => t + num(l.debit), 0), cr = S.lines.reduce((t, l) => t + num(l.credit), 0);
     h += `<div class="scroll"><table class="lines"><thead><tr><th>Acc #</th><th>Name</th><th>Note</th><th class="n">Debit</th><th class="n">Credit</th><th></th></tr></thead><tbody>`;
     S.lines.forEach((l, i) => {
@@ -84,7 +93,7 @@ function draw() {
         <td><input data-l="${i}" data-f="memo" value="${esc(l.memo)}"></td><td style="width:120px"><input data-l="${i}" data-f="debit" type="number" step="0.01" value="${esc(num(l.debit) || "")}"></td>
         <td style="width:120px"><input data-l="${i}" data-f="credit" type="number" step="0.01" value="${esc(num(l.credit) || "")}"></td><td><button type="button" data-del="${i}" aria-label="Remove line">×</button></td></tr>`;
     });
-    h += `<tr class="tot"><td colspan="3">${Math.abs(dr - cr) < 0.005 ? "Balanced" : `<span class="warn">Difference ${fmt(dr - cr)}</span>`}</td><td class="n">${fmt(dr)}</td><td class="n">${fmt(cr)}</td><td></td></tr></tbody></table></div><button type="button" data-add style="margin-top:8px">+ Add line</button>`;
+    h += `<tr class="tot"><td colspan="3">${Math.abs(dr - cr) < 0.005 ? "Balanced" : T === "OB" ? `Difference ${fmt(Math.abs(dr - cr))} goes to 1210001 Opening balances as a ${dr > cr ? "credit" : "debit"}` : `<span class="warn">Difference ${fmt(dr - cr)}</span>`}</td><td class="n">${fmt(dr)}</td><td class="n">${fmt(cr)}</td><td></td></tr></tbody></table></div><button type="button" data-add style="margin-top:8px">+ Add line</button>`;
   }
   if (isV) {
     const opens = DATA.opens.filter(o => o.account === S.account);
@@ -99,6 +108,49 @@ function draw() {
     } else h += `<p class="muted">${S.account ? "No open invoices on this account." : "Choose the account first."}</p>`;
   }
   $("editor").innerHTML = h;
+}
+
+/* landed cost: same split as documents/posting.py landed_shares */
+function lcShares() {
+  const lines = [];
+  DATA.pis.filter(p => S.landed_invoices.includes(p.id)).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id)
+    .forEach(p => p.lines.forEach(l => lines.push({...l, pi: p.number})));
+  const m = S.split_method, missing = new Set();
+  lines.forEach(l => {
+    if (m === "manual") l.basis = num((S.shares.find(x => x.line === l.id) || {}).percent);
+    else if (m === "volume") { l.basis = num(l.qty) * num(l.vol); if (!num(l.vol)) missing.add(l.name); }
+    else if (m === "weight") { l.basis = num(l.qty) * num(l.kg); if (!num(l.kg)) missing.add(l.name); }
+    else if (m === "quantity") l.basis = num(l.qty);
+    else l.basis = num(l.net);
+  });
+  const tot = lines.reduce((t, l) => t + l.basis, 0), amt = num(S.amount);
+  let left = amt;
+  lines.forEach((l, i) => { l.share = tot > 0 ? (i === lines.length - 1 ? r2(left) : r2(amt * l.basis / tot)) : 0; left = r2(left - l.share); });
+  return {lines, tot, missing: [...missing]};
+}
+function drawLC() {
+  const chosen = DATA.pis.filter(p => S.landed_invoices.includes(p.id)), rest = DATA.pis.filter(p => !S.landed_invoices.includes(p.id));
+  let h = `<h3>Purchase invoices this cost was paid for ${tip("Tick every invoice that came in the same shipment. The cost is shared over all their lines.")}</h3>`;
+  if (!DATA.pis.length) return h + '<p class="muted">No posted purchase invoices yet. Post the purchase invoice first, then add its landed cost.</p>';
+  h += `<div class="scroll" style="max-height:260px;overflow:auto"><table><thead><tr><th></th><th>Invoice</th><th>Date</th><th>Supplier</th><th>Their no</th><th class="n">Total</th><th>Other costs on it</th></tr></thead><tbody>${[...chosen, ...rest].map(p =>
+    `<tr><td><input type="checkbox" data-pi="${p.id}" ${S.landed_invoices.includes(p.id) ? "checked" : ""} aria-label="Use ${esc(p.number)}"></td><td>${esc(p.number)}</td><td>${esc(p.date)}</td><td>${esc(p.supplier)}</td><td>${esc(p.ref)}</td><td class="n">${fmt(num(p.total))}</td><td>${esc(p.other_costs.join(", "))}</td></tr>`).join("")}</tbody></table></div>`;
+  if (!chosen.length) return h;
+  const {lines, tot, missing} = lcShares(), m = S.split_method, amt = num(S.amount);
+  const unitBasis = {volume: "m³ per piece", weight: "kg per piece", quantity: "", value: "", manual: ""}[m];
+  h += `<h3>How the ${fmt(amt)} is shared</h3>`;
+  if (missing.length) h += `<div class="msg error">Package ${m === "volume" ? "size" : "weight"} is missing on: ${esc(missing.join(", "))}. Add it on the item (Items in the admin), or share another way.</div>`;
+  if (m === "volume" || m === "weight") h += `<p class="muted">Total ${m === "volume" ? (+tot.toFixed(4)) + " m³" : (+tot.toFixed(3)) + " kg"}${tot > 0 ? ` · ${fmt(amt / tot)} USD per ${m === "volume" ? "m³" : "kg"}` : ""}</p>`;
+  h += `<div class="scroll"><table class="lines"><thead><tr><th>Invoice</th><th>Item</th><th class="n">Qty</th>${unitBasis ? `<th class="n">${unitBasis}</th>` : ""}${m === "manual" ? '<th class="n">%</th>' : ""}<th class="n">Unit cost</th><th class="n">Share</th><th class="n">Share per piece</th><th class="n">New unit cost</th></tr></thead><tbody>`;
+  lines.forEach(l => {
+    const q = num(l.qty) || 1, unit = num(l.net) / q;
+    h += `<tr><td>${esc(l.pi)}</td><td>${esc(l.item)} ${esc(l.name)}${l.stocked ? "" : ' <span class="muted">(not stocked: goes to its expense)</span>'}</td><td class="n">${+num(l.qty).toFixed(3)}</td>
+      ${unitBasis ? `<td class="n">${m === "volume" ? (+num(l.vol).toFixed(5)) : (+num(l.kg).toFixed(3))}</td>` : ""}
+      ${m === "manual" ? `<td style="width:90px"><input data-sh="${l.id}" type="number" step="any" value="${esc((S.shares.find(x => x.line === l.id) || {}).percent || "")}"></td>` : ""}
+      <td class="n">${unit.toFixed(4)}</td><td class="n">${fmt(l.share)}</td><td class="n">${(l.share / q).toFixed(4)}</td><td class="n"><b>${((num(l.net) + l.share) / q).toFixed(4)}</b></td></tr>`;
+  });
+  h += `<tr class="tot"><td colspan="${3 + (unitBasis ? 1 : 0) + (m === "manual" ? 1 : 0) + 1}">${m === "manual" ? (Math.abs(tot - 100) < 0.0005 ? "Percentages add up to 100%" : `<span class="warn">Percentages add up to ${+tot.toFixed(3)}%, they must make 100%</span>`) : "Total"}</td><td class="n">${fmt(lines.reduce((t, l) => t + l.share, 0))}</td><td></td><td></td></tr></tbody></table></div>`;
+  h += `<p class="muted">On posting, each share is added to the item's stock value on the purchase date, so its average cost goes up and later sales carry the full cost. Pay the freight company later with a normal Payment.</p>`;
+  return h;
 }
 
 function readField(t) {
@@ -128,6 +180,18 @@ function readField(t) {
     }
     return true;
   }
+  if (t.dataset.pi) {
+    const id = +t.dataset.pi;
+    S.landed_invoices = S.landed_invoices.filter(x => x !== id);
+    if (t.checked) S.landed_invoices.push(id);
+    return true;
+  }
+  if (t.dataset.sh) {
+    const id = +t.dataset.sh, v = num(t.value);
+    S.shares = S.shares.filter(x => x.line !== id);
+    if (v) S.shares.push({line: id, percent: String(v)});
+    return true;
+  }
   if (t.dataset.al) {
     const id = +t.dataset.al, v = num(t.value);
     S.allocs = S.allocs.filter(a => a.invoice !== id);
@@ -136,7 +200,7 @@ function readField(t) {
   }
   return false;
 }
-const blankLine = () => T === "JV" ? {account: "", debit: "", credit: "", memo: ""} : {item: "", description: "", qty: "1", price: "0", discount_pct: "0"};
+const blankLine = () => isJ ? {account: "", debit: "", credit: "", memo: ""} : {item: "", description: "", qty: "1", price: "0", discount_pct: "0"};
 
 document.addEventListener("change", e => {
   const t = e.target;
@@ -180,7 +244,7 @@ async function preview() {
   } catch (err) { $("je").innerHTML = '<div class="msg error">Could not reach the server.</div>'; }
 }
 function clean() {
-  const lines = S.lines.filter(l => T === "JV" ? (l.account || num(l.debit) || num(l.credit)) : l.item);
+  const lines = S.lines.filter(l => isJ ? (l.account || num(l.debit) || num(l.credit)) : l.item);
   return {...S, lines};
 }
 $("docform").addEventListener("submit", e => {
@@ -190,8 +254,8 @@ $("docform").addEventListener("submit", e => {
 addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); $("action").value = "post"; $("docform").requestSubmit(); } });
 window.confirmDelete = f => { const b = f.querySelector("button"); if (b.dataset.armed) return true; b.dataset.armed = 1; b.textContent = "Click again to delete"; b.classList.add("red"); return false; };
 
-if (!S.lines.length && T !== "RV" && T !== "PV") S.lines.push(blankLine());
-if (T === "JV" && S.lines.length < 2) S.lines.push(blankLine());
+if (!S.lines.length && !isV && !isLC) S.lines.push(blankLine());
+if (isJ && S.lines.length < 2) S.lines.push(blankLine());
 if ((isInv || isAdj) && S.lines.length && S.lines[S.lines.length - 1].item) S.lines.push(blankLine());
 draw();
 }

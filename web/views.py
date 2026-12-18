@@ -9,16 +9,18 @@ from django.db import transaction
 from django.db.models import Q, Sum
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.views.decorators.http import require_POST
 
-from documents.models import Allocation, Document, DocumentLine, DocType, INVOICE_TYPES, STOCK_TYPES, VOUCHER_TYPES
-from documents.posting import StockState, compute, post, unpost, validate
-from ledger.models import Account, AccountGroup, JournalLine
+from documents.models import Allocation, Document, DocumentLine, DocType, LandedShare, SplitMethod, INVOICE_TYPES, STOCK_TYPES, VOUCHER_TYPES
+from documents.posting import StockState, compute, landed_shares, post, unpost, validate
+from ledger.models import Account, AccountGroup, CompanySettings, JournalLine
 from ledger.posting_map import ITEM_TYPES
 from projects.models import Project
 from stock.models import Item, StockMove
 
 from . import services
+from .words import amount_in_words
 
 ZERO = Decimal("0")
 TYPE_HELP = {
@@ -29,6 +31,11 @@ TYPE_HELP = {
     "JV": "A manual entry. Debits must equal credits. Daily work never needs one: documents post themselves.",
     "AI": "Stock coming in without a bill: opening stock, or finished products from the workshop.",
     "AO": "Stock going out without a sale: used in our services, issued to production, damaged or lost.",
+    "OB": "Balances on the day you start: cash, bank, what customers owe, what you owe suppliers, staff, loans. "
+          "Whatever does not balance goes to 1210001 Opening balances (capital). Enter opening stock with a Stock in "
+          "(purpose Opening stock) so quantities and costs are known.",
+    "LC": "Freight, shipping, customs, delivery or bank fees paid for one or more purchase invoices. The amount is "
+          "shared over their items and added to their unit cost, so the average cost includes it.",
 }
 
 
@@ -195,10 +202,24 @@ def apply_payload(doc, p):
     doc.note = (p.get("note") or "")[:250]
     doc.header_discount = D(p.get("header_discount"))
     doc.amount = D(p.get("amount"))
+    if doc.type == DocType.LANDED_COST:
+        doc.split_method = p.get("split_method") or SplitMethod.VOLUME
+        if doc.split_method not in SplitMethod.values:
+            raise ValidationError("Choose how to share the cost.")
     doc.save()
     doc.lines.all().delete()
+    if doc.type == DocType.LANDED_COST:
+        ids = [int(x) for x in p.get("landed_invoices", []) if str(x).isdigit()]
+        doc.landed_invoices.set(Document.objects.filter(pk__in=ids, type=DocType.PURCHASE_INVOICE))
+        doc.landed_shares.all().delete()
+        if doc.split_method == SplitMethod.MANUAL:
+            ok = set(DocumentLine.objects.filter(document__in=ids).values_list("id", flat=True))
+            for x in p.get("shares", []):
+                pct = D(x.get("percent"))
+                if pct and int(x.get("line", 0)) in ok:
+                    LandedShare.objects.create(document=doc, invoice_line_id=int(x["line"]), percent=pct)
     for l in p.get("lines", []):
-        if doc.type == DocType.JOURNAL:
+        if doc.type in (DocType.JOURNAL, DocType.OPENING):
             if not (l.get("account") or D(l.get("debit")) or D(l.get("credit"))):
                 continue
             DocumentLine.objects.create(document=doc, account=_acc(l.get("account"), "Line"),
@@ -240,8 +261,22 @@ def _editor_context(doc, payload, error=None):
             d = r["doc"]
             opens.append({"id": d.id, "number": d.number, "account": d.account.code, "date": d.date.isoformat(),
                           "due": d.due_date.isoformat() if d.due_date else "", "total": str(r["total"]), "open": str(r["open"])})
+    pis = []
+    if doc.type == DocType.LANDED_COST:
+        chosen = set(payload.get("landed_invoices", []))
+        qs = Document.objects.filter(type=DocType.PURCHASE_INVOICE, status=Document.Status.POSTED).select_related("account")
+        recent = set(qs.order_by("-date", "-id").values_list("id", flat=True)[:60])
+        for d in qs.filter(pk__in=recent | chosen).prefetch_related("lines__item", "landed_costs").order_by("-date", "-id"):
+            pis.append({"id": d.id, "number": d.number, "date": d.date.isoformat(), "supplier": d.account.name if d.account else "",
+                        "ref": d.reference, "total": str(d.total()),
+                        "other_costs": [c.number for c in d.landed_costs.all() if c.pk != doc.pk],
+                        "lines": [{"id": l.id, "item": l.item.code if l.item else "", "name": l.description or (l.item.name if l.item else ""),
+                                   "qty": str(l.qty), "net": str(l.net()), "stocked": bool(l.item and l.item.is_stocked),
+                                   "vol": str(l.item.volume_m3) if l.item else "0", "kg": str(l.item.weight_kg) if l.item else "0"}
+                                  for l in d.lines.all()]})
     data = {
-        "doc": payload, "accounts": accounts, "items": items, "opens": opens,
+        "doc": payload, "accounts": accounts, "items": items, "opens": opens, "pis": pis,
+        "splits": SplitMethod.choices,
         "projects": list(Project.objects.values("code", "name")),
         "itemTypes": {k: v["line"] for k, v in ITEM_TYPES.items()},
         "purposes": Document.Purpose.choices,
@@ -260,7 +295,7 @@ def doc_payload(doc):
         "offset_account": doc.offset_account.code if doc.offset_account else "", "purpose": doc.purpose,
         "project": doc.project.code if doc.project else "", "price_category": doc.price_category,
         "reference": doc.reference, "note": doc.note, "header_discount": str(doc.header_discount), "amount": str(doc.amount),
-        "lines": [], "allocs": [],
+        "lines": [], "allocs": [], "split_method": doc.split_method, "landed_invoices": [], "shares": [],
     }
     if doc.pk:
         for l in doc.lines.select_related("item", "account"):
@@ -269,6 +304,8 @@ def doc_payload(doc):
                                "account": l.account.code if l.account else "", "debit": str(l.debit), "credit": str(l.credit),
                                "memo": l.memo})
         p["allocs"] = [{"invoice": a.invoice_id, "amount": str(a.amount)} for a in doc.allocations.all()]
+        p["landed_invoices"] = list(doc.landed_invoices.values_list("id", flat=True))
+        p["shares"] = [{"line": s.invoice_line_id, "percent": str(s.percent.normalize())} for s in doc.landed_shares.all()]
     return p
 
 
@@ -297,6 +334,8 @@ def doc_edit(request, pk=None, type=None):
             messages.success(request, f"{doc.get_type_display()} {doc.number} {'posted' if doc.status == 'posted' else 'saved as draft'}.")
             if request.POST.get("then") == "new":
                 return redirect("doc_new", type=doc.type)
+            if request.POST.get("then") == "print":
+                return redirect(reverse("doc_print", args=[doc.pk]) + "?auto=1")
             return redirect("doc_edit", pk=doc.pk)
         except (ValidationError, ValueError) as e:
             if pk:
@@ -364,8 +403,24 @@ def doc_delete(request, pk):
 
 @login_required
 def doc_print(request, pk):
-    doc = get_object_or_404(Document.objects.select_related("account", "project"), pk=pk)
-    return render(request, "web/doc_print.html", {"d": doc, "lines": doc.lines.select_related("item", "account")})
+    doc = get_object_or_404(Document.objects.select_related("account", "project", "cash_account"), pk=pk)
+    lines = list(doc.lines.select_related("item", "account"))
+    ctx = {"d": doc, "lines": lines, "co": CompanySettings.get(), "total": doc.total(), "auto": request.GET.get("auto") == "1"}
+    ctx["words"] = amount_in_words(ctx["total"])
+    if doc.type in (DocType.JOURNAL, DocType.OPENING):
+        ctx["dr"] = sum((l.debit for l in lines), ZERO)
+        ctx["cr"] = sum((l.credit for l in lines), ZERO)
+        diff = ctx["dr"] - ctx["cr"]
+        if doc.type == DocType.OPENING and diff:
+            ctx["ob"] = {"debit": -diff if diff < 0 else ZERO, "credit": diff if diff > 0 else ZERO}
+            ctx["dr"] = ctx["cr"] = max(ctx["dr"], ctx["cr"])
+    if doc.type == DocType.LANDED_COST:
+        try:
+            ctx["shares"] = [{"l": l, "share": s, "unit": (l.net() / l.qty if l.qty else ZERO),
+                              "new_unit": ((l.net() + s) / l.qty if l.qty else ZERO)} for l, s in landed_shares(doc)]
+        except ValidationError as e:
+            ctx["share_error"] = " ".join(e.messages)
+    return render(request, "web/doc_print.html", ctx)
 
 
 # ---------------------------------------------------------------- stock and reports

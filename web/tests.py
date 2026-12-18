@@ -1,5 +1,6 @@
 import json
 from datetime import date
+from decimal import Decimal
 
 from django.contrib.auth.models import User
 from django.core.management import call_command
@@ -90,3 +91,87 @@ class ScreenTests(TestCase):
         self.assertEqual(d.status, "draft")
         self.client.post(f"/documents/{d.pk}/delete/")
         self.assertFalse(Document.objects.filter(pk=d.pk).exists())
+
+
+class NewDocumentScreenTests(TestCase):
+    """Opening balances, landed costs and printing through the web screens."""
+
+    @classmethod
+    def setUpTestData(cls):
+        call_command("seed_chart", verbosity=0)
+        cls.user = User.objects.create_user("sami", password="pw-12345678")
+
+    def setUp(self):
+        from documents.posting import post
+        from documents.models import DocumentLine
+        from ledger.models import Account
+        from stock.models import Item
+        self.client.force_login(self.user)
+        self.sup = Account.objects.create(name="Shenzhen supplier", group="supplier")
+        self.fwd = Account.objects.create(name="Sea freight forwarder", group="supplier")
+        self.fil = Item.objects.create(name="Filament roll", type="merch", length_mm=70, width_mm=200, height_mm=200)
+        self.prn = Item.objects.create(name="3D printer", type="merch", length_mm=340, width_mm=400, height_mm=620)
+        self.pi = Document.objects.create(type="PI", date=date(2026, 3, 1), account=self.sup)
+        self.l1 = DocumentLine.objects.create(document=self.pi, item=self.fil, qty=10, price=5)
+        self.l2 = DocumentLine.objects.create(document=self.pi, item=self.prn, qty=2, price=250)
+        post(self.pi)
+
+    def save(self, type, payload, then=""):
+        return self.client.post(f"/documents/new/{type}/", {"payload": json.dumps(payload), "action": "post", "then": then})
+
+    def test_new_pages_open(self):
+        for t in ("LC", "OB"):
+            r = self.client.get(f"/documents/new/{t}/")
+            self.assertEqual(r.status_code, 200, t)
+        self.assertContains(self.client.get("/documents/new/LC/"), self.pi.number)
+
+    def test_landed_cost_from_screen(self):
+        r = self.save("LC", {"date": "2026-03-10", "account": self.fwd.code, "amount": "49.16", "split_method": "volume",
+                             "landed_invoices": [self.pi.pk]}, then="print")
+        lc = Document.objects.get(type="LC")
+        self.assertRedirects(r, f"/documents/{lc.pk}/print/?auto=1", fetch_redirect_response=False)
+        self.assertEqual(lc.status, "posted")
+        self.assertEqual(self.fil.stock_value(), Decimal("57.00"))
+        page = self.client.get(f"/documents/{lc.pk}/print/?auto=1")
+        self.assertContains(page, "5.7000")
+        self.assertContains(page, "setTimeout(print")
+        self.assertEqual(self.client.get(f"/documents/{lc.pk}/").status_code, 200)
+
+    def test_landed_cost_manual_percent(self):
+        self.save("LC", {"date": "2026-03-10", "account": self.fwd.code, "amount": "100", "split_method": "manual",
+                         "landed_invoices": [self.pi.pk], "shares": [{"line": self.l1.pk, "percent": "30"},
+                                                                     {"line": self.l2.pk, "percent": "70"}]})
+        self.assertEqual(self.fil.stock_value(), Decimal("80.00"))
+        self.assertEqual(self.prn.stock_value(), Decimal("570.00"))
+
+    def test_manual_percent_must_total_100(self):
+        r = self.save("LC", {"date": "2026-03-10", "account": self.fwd.code, "amount": "100", "split_method": "manual",
+                             "landed_invoices": [self.pi.pk], "shares": [{"line": self.l1.pk, "percent": "30"}]})
+        self.assertContains(r, "not 100%")
+        self.assertFalse(Document.objects.filter(type="LC").exists())
+
+    def test_opening_balances_from_screen(self):
+        from ledger.models import Account
+        cust = Account.objects.create(name="Old customer", group="customer")
+        self.save("OB", {"date": "2026-01-01", "lines": [
+            {"account": "5300001", "debit": "1000"}, {"account": cust.code, "debit": "250"},
+            {"account": self.sup.code, "credit": "400"}]})
+        ob = Document.objects.get(type="OB")
+        self.assertEqual(ob.status, "posted")
+        self.assertEqual(Account.objects.get(code="1210001").balance(), Decimal("-850.00"))
+        page = self.client.get(f"/documents/{ob.pk}/print/")
+        self.assertContains(page, "1210001 Opening balances")
+
+    def test_print_receipt_in_words_and_options(self):
+        from ledger.models import CompanySettings
+        co = CompanySettings.get()
+        co.address, co.print_footer = "Beirut, Lebanon", "Thank you for your business"
+        co.save()
+        pv = self.save("PV", {"date": "2026-03-02", "account": self.sup.code, "cash_account": "5300001",
+                              "amount": "1250.50", "allocs": [{"invoice": self.pi.pk, "amount": "550"}]})
+        pv = Document.objects.get(type="PV")
+        page = self.client.get(f"/documents/{pv.pk}/print/")
+        self.assertContains(page, "One thousand two hundred fifty US dollars and 50 cents only.")
+        for s in ('data-opt="logo"', 'data-o="logo"', "Beirut, Lebanon", "Thank you for your business", self.pi.number):
+            self.assertContains(page, s)
+        self.assertContains(self.client.get("/documents/"), f"/documents/{pv.pk}/print/")

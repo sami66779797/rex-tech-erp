@@ -40,6 +40,12 @@ class Item(models.Model):
     price2 = models.DecimalField("price 2 (wholesale)", max_digits=14, decimal_places=2, default=ZERO)
     min_stock = models.DecimalField(max_digits=14, decimal_places=3, default=ZERO)
     barcode = models.CharField(max_length=50, blank=True)
+    length_mm = models.DecimalField("package length (mm)", max_digits=9, decimal_places=1, default=ZERO,
+                                    help_text="Outside size of one piece as shipped. Used to share sea freight by volume.")
+    width_mm = models.DecimalField("package width (mm)", max_digits=9, decimal_places=1, default=ZERO)
+    height_mm = models.DecimalField("package height (mm)", max_digits=9, decimal_places=1, default=ZERO)
+    weight_kg = models.DecimalField("package weight (kg)", max_digits=10, decimal_places=3, default=ZERO,
+                                    help_text="Gross weight of one piece as shipped. Used to share air freight by weight.")
     supplier = models.ForeignKey(
         "ledger.Account", null=True, blank=True, on_delete=models.SET_NULL, limit_choices_to={"group": "supplier"}
     )
@@ -55,6 +61,10 @@ class Item(models.Model):
         if not self.code:
             self.code = Item.next_code(self.type)
         super().save(*args, **kwargs)
+
+    @property
+    def volume_m3(self):
+        return self.length_mm * self.width_mm * self.height_mm / Decimal(1_000_000_000)
 
     @property
     def is_stocked(self):

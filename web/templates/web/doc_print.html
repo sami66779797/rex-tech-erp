@@ -1,18 +1,112 @@
 <!DOCTYPE html>{% load static %}
 <html><head><meta charset="utf-8"><title>{{ d.get_type_display }} {{ d.number }}</title>
-<style>body{font:14px/1.45 "Segoe UI",sans-serif;color:#1c1c1c;max-width:800px;margin:24px auto;padding:0 16px}
-.h{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:4px solid #f5c400;padding-bottom:12px}
-.h img{height:64px}.h b{font-size:24px}table{width:100%;border-collapse:collapse;margin-top:16px}th,td{padding:6px 8px;border-bottom:1px solid #ddd;text-align:left}
-th{background:#2b2b2b;color:#fff}.n{text-align:right}.tot td{font-weight:700;border-top:2px solid #1c1c1c}
-.meta{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}@media print{.np{display:none}}</style></head>
-<body><div class="np" style="text-align:right"><button onclick="print()">Print</button></div>
-<div class="h"><div><img src="{% static 'web/logo.webp' %}" alt=""><div><b>REX TECH</b></div></div>
-<div style="text-align:right"><b>{{ d.get_type_display }}</b><br>No {{ d.number }}<br>Date {{ d.date|date:"d/m/Y" }}{% if d.due_date %}<br>Due {{ d.due_date|date:"d/m/Y" }}{% endif %}{% if d.status != 'posted' %}<br><i>Draft</i>{% endif %}</div></div>
-<div class="meta"><div>{% if d.account %}<b>{{ d.account.name }}</b><br>{{ d.account.address }}<br>{{ d.account.phone }}{% endif %}</div><div style="text-align:right">{% if d.project %}Project {{ d.project.code }} {{ d.project.name }}<br>{% endif %}{% if d.reference %}Ref {{ d.reference }}{% endif %}</div></div>
-{% if d.type == 'JV' %}<table><tr><th>Account</th><th>Note</th><th class="n">Debit</th><th class="n">Credit</th></tr>{% for l in lines %}<tr><td>{{ l.account.code }} {{ l.account.name }}</td><td>{{ l.memo }}</td><td class="n">{{ l.debit|floatformat:"2g" }}</td><td class="n">{{ l.credit|floatformat:"2g" }}</td></tr>{% endfor %}</table>
-{% elif d.type == 'RV' or d.type == 'PV' %}<table><tr><th>{% if d.type == 'RV' %}Received from{% else %}Paid to{% endif %}</th><th>{% if d.type == 'RV' %}Into{% else %}From{% endif %}</th><th class="n">Amount USD</th></tr><tr><td>{{ d.account.name }}</td><td>{{ d.cash_account.name }}</td><td class="n">{{ d.amount|floatformat:"2g" }}</td></tr></table>
-{% for a in d.allocations.all %}{% if forloop.first %}<p>Settles:</p><ul>{% endif %}<li>{{ a.invoice.number }}: {{ a.amount|floatformat:"2g" }}</li>{% if forloop.last %}</ul>{% endif %}{% endfor %}<p>{{ d.note }}</p>
-{% else %}<table><tr><th>Item</th><th>Description</th><th class="n">Qty</th>{% if d.type != 'AO' %}<th class="n">Price</th>{% endif %}{% if d.type == 'SI' or d.type == 'PI' %}<th class="n">Disc %</th><th class="n">Total</th>{% endif %}</tr>
-{% for l in lines %}<tr><td>{{ l.item.code }}</td><td>{{ l.description }}</td><td class="n">{{ l.qty|floatformat:"-3" }}</td>{% if d.type != 'AO' %}<td class="n">{{ l.price|floatformat:"2g" }}</td>{% endif %}{% if d.type == 'SI' or d.type == 'PI' %}<td class="n">{{ l.discount_pct|floatformat:"-2" }}</td><td class="n">{{ l.net|floatformat:"2g" }}</td>{% endif %}</tr>{% endfor %}
-{% if d.type == 'SI' or d.type == 'PI' %}<tr><td colspan="5" class="n">Sub total</td><td class="n">{{ d.subtotal|floatformat:"2g" }}</td></tr>{% if d.header_discount %}<tr><td colspan="5" class="n">Discount</td><td class="n">-{{ d.header_discount|floatformat:"2g" }}</td></tr>{% endif %}<tr class="tot"><td colspan="5" class="n">Net USD</td><td class="n">{{ d.total|floatformat:"2g" }}</td></tr>{% endif %}</table><p>{{ d.note }}</p>{% endif %}
+<style>
+body{font:14px/1.45 "Segoe UI",Arial,sans-serif;color:#1c1c1c;margin:0;background:#eee}
+.page{background:#fff;max-width:800px;margin:16px auto;padding:28px 32px;box-shadow:0 2px 12px #0002}
+.h{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;border-bottom:4px solid #f5c400;padding-bottom:12px}
+.brand{display:flex;gap:14px;align-items:center}.brand img{height:70px}.co b{font-size:22px;letter-spacing:.5px}.co div{color:#555;font-size:12.5px}
+.dt{text-align:right}.dt b{font-size:20px;text-transform:uppercase}
+table{width:100%;border-collapse:collapse;margin-top:16px}th,td{padding:6px 8px;border-bottom:1px solid #ddd;text-align:left;vertical-align:top}
+th{background:#2b2b2b;color:#fff;font-weight:600;-webkit-print-color-adjust:exact;print-color-adjust:exact}.n{text-align:right;white-space:nowrap}
+.tot td{font-weight:700;border-top:2px solid #1c1c1c;border-bottom:0}.sub td{border-bottom:0}
+.meta{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}.meta .r{text-align:right}
+.box{border:1px solid #ccc;border-left:4px solid #f5c400;padding:8px 12px;margin-top:14px}
+.big{font-size:26px;font-weight:700}.words{margin-top:10px;font-style:italic}
+.sign{display:flex;justify-content:space-between;gap:40px;margin-top:56px}.sign div{flex:1;border-top:1px solid #1c1c1c;padding-top:4px;text-align:center;color:#555}
+.foot{margin-top:24px;color:#555;font-size:12px;text-align:center;border-top:1px solid #ddd;padding-top:8px}
+.draft{color:#b00;font-weight:700}
+.tools{position:sticky;top:0;z-index:2;background:#2b2b2b;color:#fff;padding:10px 16px;display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center}
+.tools label{display:inline-flex;gap:5px;align-items:center;cursor:pointer;font-size:13px}.tools b{color:#f5c400}
+.tools button,.tools a{background:#f5c400;color:#1c1c1c;border:0;border-radius:6px;padding:7px 14px;font-weight:700;cursor:pointer;text-decoration:none;font-size:13px}
+.tools a.sec{background:#555;color:#fff;font-weight:400}
+.off{display:none!important}
+body.small .page{max-width:80mm;padding:8px 10px;font-size:12px}body.small .h{flex-direction:column;align-items:center;text-align:center}
+body.small .dt{text-align:center}body.small .brand{flex-direction:column}body.small .brand img{height:48px}body.small .meta{grid-template-columns:1fr}
+body.small .meta .r{text-align:left}body.small th,body.small td{padding:3px 4px}body.small .big{font-size:20px}
+@media print{body{background:#fff}.tools{display:none}.page{box-shadow:none;margin:0 auto;padding:0}@page{margin:12mm}body.small @page{margin:2mm}}
+</style></head>
+<body>
+<div class="tools">
+ <b>Show:</b>
+ <label><input type="checkbox" data-opt="logo" checked> Logo</label>
+ <label><input type="checkbox" data-opt="company" checked> Company details</label>
+ <label><input type="checkbox" data-opt="party" checked> {% if d.type == 'PI' or d.type == 'PV' or d.type == 'LC' %}Supplier{% else %}Customer{% endif %} details</label>
+ <label><input type="checkbox" data-opt="meta" checked> Project and reference</label>
+ {% if d.due_date %}<label><input type="checkbox" data-opt="due" checked> Due date</label>{% endif %}
+ {% if d.type == 'SI' or d.type == 'PI' or d.type == 'AI' or d.type == 'AO' %}<label><input type="checkbox" data-opt="codes" checked> Item codes</label>{% endif %}
+ {% if d.type == 'SI' or d.type == 'PI' %}<label><input type="checkbox" data-opt="disc" checked> Discount column</label>{% endif %}
+ {% if d.type == 'RV' or d.type == 'PV' %}<label><input type="checkbox" data-opt="settles" checked> Invoices settled</label>{% endif %}
+ <label><input type="checkbox" data-opt="words" checked> Amount in words</label>
+ <label><input type="checkbox" data-opt="note" checked> Note</label>
+ <label><input type="checkbox" data-opt="sign" checked> Signature lines</label>
+ <label><input type="checkbox" data-opt="foot" checked> Footer</label>
+ <label><input type="checkbox" data-opt="small" data-off> Small receipt (80 mm)</label>
+ <span style="margin-left:auto;display:flex;gap:8px"><button onclick="print()">Print</button><a class="sec" href="{% url 'doc_edit' d.pk %}">Back to document</a><a class="sec" href="{% url 'admin:ledger_companysettings_change' co.pk %}" title="Company name, address, phone and the footer line">Company details</a><a class="sec" href="{% url 'doc_new' d.type %}">New {{ d.get_type_display|lower }}</a></span>
+</div>
+<div class="page">
+<div class="h">
+ <div class="brand"><img data-o="logo" src="{% static 'web/logo.webp' %}" alt="">
+  <div class="co" data-o="company"><b>{{ co.name }}</b>{% if co.address %}<div>{{ co.address }}</div>{% endif %}{% if co.phone or co.email %}<div>{{ co.phone }}{% if co.phone and co.email %} · {% endif %}{{ co.email }}</div>{% endif %}</div></div>
+ <div class="dt"><b>{{ d.get_type_display }}</b><br>No {{ d.number }}<br>Date {{ d.date|date:"d/m/Y" }}{% if d.due_date %}<span data-o="due"><br>Due {{ d.due_date|date:"d/m/Y" }}</span>{% endif %}{% if d.status != 'posted' %}<br><span class="draft">DRAFT</span>{% endif %}</div>
+</div>
+<div class="meta">
+ <div data-o="party">{% if d.account %}{% if d.type == 'SI' or d.type == 'RV' %}<span style="color:#555">{% if d.type == 'SI' %}Bill to{% else %}Received from{% endif %}</span><br>{% elif d.type == 'PI' or d.type == 'PV' or d.type == 'LC' %}<span style="color:#555">{% if d.type == 'PI' %}Supplier{% else %}Paid to{% endif %}</span><br>{% endif %}
+  <b>{{ d.account.name }}</b>{% if d.account.address %}<br>{{ d.account.address }}{% endif %}{% if d.account.phone %}<br>{{ d.account.phone }}{% endif %}{% endif %}</div>
+ <div class="r" data-o="meta">{% if d.project %}Project {{ d.project.code }} {{ d.project.name }}<br>{% endif %}{% if d.reference %}Ref {{ d.reference }}{% endif %}</div>
+</div>
+
+{% if d.type == 'JV' or d.type == 'OB' %}
+<table><tr><th>Account</th><th>Note</th><th class="n">Debit</th><th class="n">Credit</th></tr>
+{% for l in lines %}<tr><td>{{ l.account.code }} {{ l.account.name }}</td><td>{{ l.memo }}</td><td class="n">{% if l.debit %}{{ l.debit|floatformat:"2g" }}{% endif %}</td><td class="n">{% if l.credit %}{{ l.credit|floatformat:"2g" }}{% endif %}</td></tr>{% endfor %}
+{% if ob %}<tr><td>1210001 Opening balances</td><td>Difference (capital)</td><td class="n">{% if ob.debit %}{{ ob.debit|floatformat:"2g" }}{% endif %}</td><td class="n">{% if ob.credit %}{{ ob.credit|floatformat:"2g" }}{% endif %}</td></tr>{% endif %}
+<tr class="tot"><td colspan="2">Total</td><td class="n">{{ dr|floatformat:"2g" }}</td><td class="n">{{ cr|floatformat:"2g" }}</td></tr></table>
+
+
+{% elif d.type == 'RV' or d.type == 'PV' %}
+<div class="box"><div style="color:#555">{% if d.type == 'RV' %}Into {{ d.cash_account.name }}{% else %}From {{ d.cash_account.name }}{% endif %}</div>
+ <div class="big">USD {{ d.amount|floatformat:"2g" }}</div><div class="words" data-o="words">{{ words }} only.</div></div>
+<div data-o="settles">{% for a in d.allocations.all %}{% if forloop.first %}<table><tr><th>{% if d.type == 'RV' %}Invoice paid{% else %}Bill paid{% endif %}</th><th>Invoice date</th><th class="n">Amount USD</th></tr>{% endif %}
+<tr><td>{{ a.invoice.number }}{% if a.invoice.reference %} ({{ a.invoice.reference }}){% endif %}</td><td>{{ a.invoice.date|date:"d/m/Y" }}</td><td class="n">{{ a.amount|floatformat:"2g" }}</td></tr>{% if forloop.last %}</table>{% endif %}{% endfor %}</div>
+
+{% elif d.type == 'LC' %}
+<div class="box">{{ d.get_split_method_display }} · Amount USD <b>{{ d.amount|floatformat:"2g" }}</b> · For {% for p in d.landed_invoices.all %}{{ p.number }}{% if not forloop.last %}, {% endif %}{% endfor %}</div>
+{% if share_error %}<p class="draft">{{ share_error }}</p>{% else %}
+<table><tr><th>Invoice</th><th>Item</th><th class="n">Qty</th><th class="n">Unit cost</th><th class="n">Share</th><th class="n">New unit cost</th></tr>
+{% for s in shares %}<tr><td>{{ s.l.document.number }}</td><td>{{ s.l.item.code }} {{ s.l.description }}</td><td class="n">{{ s.l.qty|floatformat:"-3" }}</td><td class="n">{{ s.unit|floatformat:4 }}</td><td class="n">{{ s.share|floatformat:"2g" }}</td><td class="n">{{ s.new_unit|floatformat:4 }}</td></tr>{% endfor %}
+<tr class="tot"><td colspan="4">Total</td><td class="n">{{ d.amount|floatformat:"2g" }}</td><td></td></tr></table>{% endif %}
+<div class="words" data-o="words">{{ words }} only.</div>
+
+{% else %}
+<table><tr><th data-o="codes">Item</th><th>Description</th><th class="n">Qty</th>{% if d.type != 'AO' %}<th class="n">{% if d.type == 'SI' %}Price{% else %}Unit cost{% endif %}</th>{% endif %}{% if d.type == 'SI' or d.type == 'PI' %}<th class="n" data-o="disc">Disc %</th><th class="n">Total</th>{% endif %}</tr>
+{% for l in lines %}<tr><td data-o="codes">{{ l.item.code }}</td><td>{{ l.description }}</td><td class="n">{{ l.qty|floatformat:"-3" }}</td>{% if d.type != 'AO' %}<td class="n">{{ l.price|floatformat:"2g" }}</td>{% endif %}{% if d.type == 'SI' or d.type == 'PI' %}<td class="n" data-o="disc">{{ l.discount_pct|floatformat:"-2" }}</td><td class="n">{{ l.net|floatformat:"2g" }}</td>{% endif %}</tr>{% endfor %}
+</table>
+{% if d.type == 'SI' or d.type == 'PI' %}<table style="width:auto;margin-left:auto;min-width:260px">
+<tr class="sub"><td>Sub total</td><td class="n">{{ d.subtotal|floatformat:"2g" }}</td></tr>{% if d.header_discount %}<tr class="sub"><td>Discount</td><td class="n">-{{ d.header_discount|floatformat:"2g" }}</td></tr>{% endif %}
+<tr class="tot"><td>Net USD</td><td class="n">{{ total|floatformat:"2g" }}</td></tr></table>
+<div class="words" data-o="words">{{ words }} only.</div>{% endif %}
+{% endif %}
+
+{% if d.note %}<p data-o="note">{{ d.note }}</p>{% endif %}
+<div class="sign" data-o="sign"><div>{% if d.type == 'RV' %}Received by{% elif d.type == 'PV' %}Paid by{% else %}Prepared by{% endif %}</div><div>{% if d.type == 'SI' %}Customer signature{% elif d.type == 'RV' %}Paid by{% elif d.type == 'PV' %}Received by{% else %}Approved by{% endif %}</div></div>
+{% if co.print_footer %}<div class="foot" data-o="foot">{{ co.print_footer }}</div>{% endif %}
+</div>
+<script>
+{
+const KEY = "rex-print-{{ d.type }}";
+const saved = JSON.parse(localStorage.getItem(KEY) || "{}");
+const boxes = document.querySelectorAll("[data-opt]");
+function apply() {
+  const o = {};
+  boxes.forEach(b => {
+    o[b.dataset.opt] = b.checked;
+    if (b.dataset.opt === "small") document.body.classList.toggle("small", b.checked);
+    else document.querySelectorAll(`[data-o="${b.dataset.opt}"]`).forEach(e => e.classList.toggle("off", !b.checked));
+  });
+  localStorage.setItem(KEY, JSON.stringify(o));
+}
+boxes.forEach(b => { if (b.dataset.opt in saved) b.checked = saved[b.dataset.opt]; b.addEventListener("change", apply); });
+apply();
+{% if auto %}addEventListener("load", () => setTimeout(print, 300));{% endif %}
+}
+</script>
 </body></html>

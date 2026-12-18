@@ -163,6 +163,11 @@ class CompanySettings(models.Model):
     """Single row of company-wide settings."""
 
     name = models.CharField(max_length=120, default="REX TECH")
+    address = models.CharField(max_length=200, blank=True, help_text="Printed under the logo on invoices and vouchers.")
+    phone = models.CharField(max_length=60, blank=True)
+    email = models.CharField(max_length=120, blank=True)
+    print_footer = models.CharField(
+        max_length=250, blank=True, help_text="Printed at the bottom of invoices, e.g. 'Goods sold are not returned after 7 days'.")
     lock_date = models.DateField(
         null=True, blank=True, help_text="Documents dated on or before this date can't be posted, changed or deleted."
     )

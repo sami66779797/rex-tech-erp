@@ -11,7 +11,7 @@ from projects.models import Project
 from stock.models import Item, StockMove, Warehouse
 
 from .demo import load_demo
-from .models import Allocation, Document, DocumentLine, DocType
+from .models import Allocation, Document, DocumentLine, DocType, LandedShare
 from .posting import post, repost_all, unpost
 
 
@@ -187,3 +187,85 @@ class EasyEntryTests(TestCase):
         line = use.journal_entry.lines.get(account__code="6050003")
         self.assertEqual((line.debit, line.business_line), (D("18.00"), "services"))
         self.assertEqual(it.on_hand(), D("8"))
+
+
+class LandedCostTests(TestCase):
+    """sami's example: 10 filament rolls and 2 printers, 300 USD sea freight shared by volume."""
+
+    def setUp(self):
+        call_command("seed_chart", verbosity=0)
+        self.sup = Account.objects.create(name="Shenzhen supplier", group="supplier")
+        self.fwd = Account.objects.create(name="Sea freight forwarder", group="supplier")
+        self.fil = Item.objects.create(name="Filament roll", type="merch", length_mm=70, width_mm=200, height_mm=200,
+                                       weight_kg=D("1.3"))
+        self.prn = Item.objects.create(name="3D printer", type="merch", length_mm=340, width_mm=400, height_mm=620,
+                                       weight_kg=D("14"))
+        self.pi = Document.objects.create(type="PI", date=date(2026, 3, 1), account=self.sup)
+        DocumentLine.objects.create(document=self.pi, item=self.fil, qty=10, price=5)
+        DocumentLine.objects.create(document=self.pi, item=self.prn, qty=2, price=250)
+        post(self.pi)
+
+    def lc(self, method, amount=300, invoices=None, d=date(2026, 3, 10)):
+        x = Document.objects.create(type="LC", date=d, account=self.fwd, amount=amount, split_method=method,
+                                    note="Sea freight")
+        x.landed_invoices.set(invoices or [self.pi])
+        return x
+
+    def test_volume_split_raises_unit_cost(self):
+        self.assertEqual(self.fil.volume_m3, D("0.0028"))
+        post(self.lc("volume"))
+        # total volume 10*0.0028 + 2*0.08432 = 0.19664 m3 -> 300/0.19664 per m3
+        fil_share = D(300) * D("0.028") / D("0.19664")
+        self.assertAlmostEqual(float(self.fil.average_cost()), float((50 + fil_share) / 10), places=2)
+        self.assertEqual(self.fil.stock_value() + self.prn.stock_value(), D("850.00"))
+        self.assertEqual(Account.objects.get(code=self.fwd.code).balance(), D("-300.00"))
+
+    def test_volume_share_matches_example_rate(self):
+        # sami's numbers: 250 USD per m3 makes one 0.0028 m3 roll cost 0.70 more
+        lc = self.lc("volume")
+        lc.amount = D("49.16")  # 0.19664 m3 * 250 USD/m3
+        lc.save()
+        post(lc)
+        self.assertEqual(self.fil.stock_value(), D("57.00"))  # 10 rolls at 5.70
+
+    def test_sale_before_landed_cost_gets_full_cost(self):
+        si = Document.objects.create(type="SI", date=date(2026, 3, 5), account=Account.objects.get(code="4110001"))
+        DocumentLine.objects.create(document=si, item=self.fil, qty=10, price=8)
+        post(si)
+        post(self.lc("quantity", amount=12))  # 1 USD per piece
+        si.refresh_from_db()
+        self.assertEqual(si.journal_entry.lines.get(account__code="6050001").debit, D("60.00"))
+
+    def test_manual_and_missing_size(self):
+        lc = self.lc("manual")
+        for l in self.pi.lines.all():
+            LandedShare.objects.create(document=lc, invoice_line=l, percent=20 if l.item == self.fil else 80)
+        post(lc)
+        self.assertEqual(self.fil.stock_value(), D("110.00"))
+        bare = Item.objects.create(name="No size", type="merch")
+        pi2 = Document.objects.create(type="PI", date=date(2026, 3, 2), account=self.sup)
+        DocumentLine.objects.create(document=pi2, item=bare, qty=1, price=1)
+        post(pi2)
+        with self.assertRaises(ValidationError):
+            post(self.lc("volume", invoices=[pi2]))
+
+    def test_two_invoices_one_shipment_and_unpost_guard(self):
+        pi2 = Document.objects.create(type="PI", date=date(2026, 3, 3), account=self.sup)
+        DocumentLine.objects.create(document=pi2, item=self.fil, qty=10, price=5)
+        post(pi2)
+        post(self.lc("quantity", amount=22, invoices=[self.pi, pi2]))
+        self.assertEqual(self.fil.stock_value(), D("120.00"))  # 100 + 20 pieces * 1
+        with self.assertRaises(ValidationError):
+            unpost(self.pi)
+
+
+class OpeningBalanceTests(TestCase):
+    def test_other_side_goes_to_opening_account(self):
+        call_command("seed_chart", verbosity=0)
+        c = Account.objects.create(name="Old customer", group="customer")
+        ob = Document.objects.create(type="OB", date=date(2026, 1, 1))
+        DocumentLine.objects.create(document=ob, account=c, debit=1200)
+        DocumentLine.objects.create(document=ob, account=Account.objects.get(code="5300001"), debit=800)
+        post(ob)
+        self.assertEqual(Account.objects.get(code="1210001").balance(), D("-2000.00"))
+        self.assertEqual(c.balance(), D("1200.00"))
