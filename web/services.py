@@ -69,7 +69,7 @@ def open_invoices(doc_type=None, account=None, exclude_payment=None):
 def stock_rows():
     agg = {r["item_id"]: (r["q"], r["v"]) for r in StockMove.objects.values("item_id").annotate(q=Sum("qty"), v=Sum("value"))}
     rows = []
-    for it in Item.objects.filter(active=True):
+    for it in Item.objects.filter(active=True).select_related("category"):
         q, v = agg.get(it.id, (ZERO, ZERO))
         rows.append({"item": it, "qty": q, "value": v, "avg": (v / q) if q > 0 else ZERO,
                      "low": it.is_stocked and (q < 0 or (it.min_stock and q < it.min_stock))})

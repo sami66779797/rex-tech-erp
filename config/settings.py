@@ -128,6 +128,8 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+MEDIA_URL = "media/"
+MEDIA_ROOT = Path(os.environ.get("ERP_MEDIA_DIR", BASE_DIR / "media"))
 
 # Where `manage.py backup_db` writes copies. Point it at a OneDrive / Google Drive
 # folder on the office PC to get the cloud copy.

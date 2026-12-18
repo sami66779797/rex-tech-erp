@@ -1,6 +1,26 @@
 from django.contrib import admin
+from django.utils.html import format_html
 
-from .models import Item, StockMove, Warehouse
+from .models import Category, Item, StockMove, Warehouse
+
+
+def thumb(url):
+    return format_html('<img src="{}" style="height:40px;width:40px;object-fit:cover;border-radius:4px">', url) if url else ""
+
+
+@admin.register(Category)
+class CategoryAdmin(admin.ModelAdmin):
+    list_display = ("pic", "name", "item_count")
+    list_display_links = ("pic", "name")
+    search_fields = ("name",)
+
+    @admin.display(description="Picture")
+    def pic(self, obj):
+        return thumb(obj.picture.url if obj.picture else "")
+
+    @admin.display(description="Items")
+    def item_count(self, obj):
+        return obj.items.count()
 
 
 @admin.register(Warehouse)
@@ -10,9 +30,15 @@ class WarehouseAdmin(admin.ModelAdmin):
 
 @admin.register(Item)
 class ItemAdmin(admin.ModelAdmin):
-    list_display = ("code", "name", "type", "category", "unit", "price1", "price2", "on_hand_display", "avg_cost_display")
+    list_display = ("pic", "code", "name", "type", "category", "unit", "price1", "price2", "on_hand_display", "avg_cost_display")
     list_filter = ("type", "category", "active")
+    list_display_links = ("pic", "code", "name")
     search_fields = ("code", "name", "barcode")
+    list_select_related = ("category",)
+
+    @admin.display(description="Picture")
+    def pic(self, obj):
+        return thumb(obj.picture_url)
 
     @admin.display(description="On hand")
     def on_hand_display(self, obj):

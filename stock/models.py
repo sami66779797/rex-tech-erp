@@ -24,6 +24,21 @@ class Warehouse(models.Model):
         return self.name
 
 
+class Category(models.Model):
+    """Item group. Its picture is shown for items that have none of their own."""
+
+    name = models.CharField(max_length=80, unique=True)
+    picture = models.ImageField(upload_to="categories/", blank=True,
+                                help_text="Used for every item in this category that has no picture of its own.")
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name_plural = "categories"
+
+    def __str__(self):
+        return self.name
+
+
 class Item(models.Model):
     """Anything bought or sold. Always counted in single pieces (no packs)."""
 
@@ -34,7 +49,9 @@ class Item(models.Model):
         max_length=10, choices=ItemType.choices, default=ItemType.MERCHANDISE,
         help_text="Decides the sales, stock and cost accounts. An item kept for resale can still be used in "
                   "your own services: issue it with a Stock out, purpose 'Used in our services'.")
-    category = models.CharField(max_length=80, blank=True)
+    category = models.ForeignKey(Category, null=True, blank=True, on_delete=models.SET_NULL, related_name="items")
+    picture = models.ImageField(upload_to="items/", blank=True,
+                                help_text="Leave empty to use the category's picture.")
     unit = models.CharField(max_length=20, blank=True, default="pc")
     price1 = models.DecimalField("price 1 (retail)", max_digits=14, decimal_places=2, default=ZERO)
     price2 = models.DecimalField("price 2 (wholesale)", max_digits=14, decimal_places=2, default=ZERO)
@@ -61,6 +78,15 @@ class Item(models.Model):
         if not self.code:
             self.code = Item.next_code(self.type)
         super().save(*args, **kwargs)
+
+    @property
+    def picture_url(self):
+        """Own picture, else the category's, else empty."""
+        if self.picture:
+            return self.picture.url
+        if self.category_id and self.category.picture:
+            return self.category.picture.url
+        return ""
 
     @property
     def volume_m3(self):

@@ -175,3 +175,102 @@ class NewDocumentScreenTests(TestCase):
         for s in ('data-opt="logo"', 'data-o="logo"', "Beirut, Lebanon", "Thank you for your business", self.pi.number):
             self.assertContains(page, s)
         self.assertContains(self.client.get("/documents/"), f"/documents/{pv.pk}/print/")
+
+
+class ImportAndPictureTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        call_command("seed_chart", verbosity=0)
+        cls.user = User.objects.create_user("sami", password="pw-12345678")
+
+    def setUp(self):
+        import tempfile
+        from django.test import override_settings
+        self.client.force_login(self.user)
+        self.media = tempfile.TemporaryDirectory()
+        self.ov = override_settings(MEDIA_ROOT=self.media.name)
+        self.ov.enable()
+
+    def tearDown(self):
+        self.ov.disable()
+        self.media.cleanup()
+
+    def xlsx(self, rows):
+        from io import BytesIO
+        from openpyxl import load_workbook
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        wb = load_workbook(BytesIO(self.client.get("/stock/import/template.xlsx").content))
+        ws = wb["Items"]
+        ws.delete_rows(2)
+        for r in rows:
+            ws.append(r)
+        out = BytesIO()
+        wb.save(out)
+        return SimpleUploadedFile("items.xlsx", out.getvalue())
+
+    def test_template_downloads(self):
+        r = self.client.get("/stock/import/template.xlsx")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("spreadsheetml", r["Content-Type"])
+        self.assertEqual(self.client.get("/stock/import/").status_code, 200)
+
+    def test_check_then_import_with_quantities(self):
+        from stock.models import Item
+        row = lambda *a: list(a) + [None] * (16 - len(a))
+        f = self.xlsx([
+            row(None, "PLA filament black", "Merchandise", "Filament", "pc", 12, 10, 5, None, 200, 200, 70, 1.3, None, 10, 5.7),
+            row(None, "Elegoo Neptune 4", None, "Printers", None, 320, 300, 1, None, 400, 340, 620, 14, None, 2, 250),
+            row(None, "Printer setup", "Service", None, None, 30),
+        ])
+        r = self.client.post("/stock/import/", {"step": "check", "file": f, "date": "2026-12-01"})
+        self.assertContains(r, "Import 3 items")
+        self.assertFalse(Item.objects.exists())
+        r = self.client.post("/stock/import/", {"step": "apply", "date": "2026-12-01"})
+        self.assertRedirects(r, "/stock/", fetch_redirect_response=False)
+        fil = Item.objects.get(name="PLA filament black")
+        self.assertEqual((fil.code, fil.category.name, fil.on_hand(), fil.stock_value()), ("3710001", "Filament", 10, Decimal("57.00")))
+        self.assertEqual(Item.objects.get(name="Printer setup").type, "service")
+        ai = Document.objects.get(type="AI")
+        self.assertEqual((ai.status, ai.date, ai.purpose), ("posted", date(2026, 12, 1), "opening"))
+        # second import of the same file updates, does not duplicate
+        f2 = self.xlsx([row(fil.code, "PLA filament black", None, None, None, 13)])
+        self.client.post("/stock/import/", {"step": "check", "file": f2})
+        self.client.post("/stock/import/", {"step": "apply"})
+        fil.refresh_from_db()
+        self.assertEqual((Item.objects.count(), fil.price1, fil.price2, fil.on_hand()), (3, Decimal("13.00"), Decimal("10.00"), 10))
+
+    def test_bad_rows_block_import(self):
+        row = lambda *a: list(a) + [None] * (16 - len(a))
+        f = self.xlsx([row(None, "", "Merchandise"), row(None, "X", "Gadget"), row(None, "Y", None, None, None, None, None, None, None, None, None, None, None, None, 4)])
+        r = self.client.post("/stock/import/", {"step": "check", "file": f})
+        self.assertContains(r, "Description is empty")
+        self.assertContains(r, "Unknown type")
+        self.assertContains(r, "needs a unit cost")
+        self.assertNotContains(r, "Import 3 items")
+        r = self.client.post("/stock/import/", {"step": "apply"})
+        self.assertContains(r, "Check the file again")
+
+    def test_picture_falls_back_to_category(self):
+        from io import BytesIO
+        from PIL import Image
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from stock.models import Category, Item
+
+        def png(name):
+            b = BytesIO()
+            Image.new("RGB", (8, 8), "yellow").save(b, "PNG")
+            return SimpleUploadedFile(name, b.getvalue(), content_type="image/png")
+        cat = Category.objects.create(name="Filament")
+        a = Item.objects.create(name="Roll A", category=cat)
+        b = Item.objects.create(name="Roll B", category=cat)
+        c = Item.objects.create(name="Loose part")
+        self.assertEqual(a.picture_url, "")
+        r = self.client.post("/stock/import/", {"step": "pictures", "pictures": [png("Filament.png"), png(f"{b.code}.png"), png("nobody.png")]})
+        self.assertContains(r, "2 pictures saved")
+        self.assertContains(r, "nobody.png")
+        a.refresh_from_db(); b.refresh_from_db(); c.refresh_from_db()
+        self.assertIn("categories/", a.picture_url)
+        self.assertIn("items/", b.picture_url)
+        self.assertEqual(c.picture_url, "")
+        self.assertEqual(self.client.get("/" + a.picture_url.lstrip("/")).status_code, 200)
+        self.assertContains(self.client.get("/stock/"), a.picture_url)

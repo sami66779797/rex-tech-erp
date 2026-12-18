@@ -5,7 +5,7 @@ from decimal import Decimal as D
 
 from ledger.models import Account
 from projects.models import PlanLine, Project, Staff, Task
-from stock.models import Item, Warehouse
+from stock.models import Category, Item, Warehouse
 
 from .models import Allocation, Document, DocumentLine, DocType
 from .posting import post
@@ -33,7 +33,7 @@ def load_demo():
         ("7120001", "Shop fit-out works", "project", "Projects", 0, 0, 0),
     ]:
         items[code] = Item.objects.get_or_create(
-            code=code, defaults=dict(name=name, type=t, category=cat, price1=p1, price2=p2, min_stock=mn))[0]
+            code=code, defaults=dict(name=name, type=t, category=Category.objects.get_or_create(name=cat)[0] if cat else None, price1=p1, price2=p2, min_stock=mn))[0]
     wh = Warehouse.objects.get(code="MAIN")
     staff = {n: Staff.objects.get_or_create(name=n, defaults=dict(role=r, kind=k))[0]
              for n, r, k in [("Ali", "Technician", "monthly"), ("Rami", "Designer", "monthly"),

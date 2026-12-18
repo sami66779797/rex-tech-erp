@@ -1,0 +1,35 @@
+{% extends "web/base.html" %}
+{% block title %}Import items | REX TECH ERP{% endblock %}
+{% block content %}
+<h2>Import items from Excel</h2>
+{% if error %}<div class="msg error">{{ error }}</div>{% endif %}
+<div class="grid2" style="display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
+<div class="card"><h3 style="margin-top:0">1. Fill the template</h3>
+ <p>Download the template, copy your items into it (one row per item, keep the headers), and save it as .xlsx. The second sheet explains every column.</p>
+ <p><a class="btn pri" href="{% url 'import_template' %}">Download Excel template</a></p>
+ <p class="muted">Items that already exist (same code, or same description when code is empty) are updated. Empty cells keep what the item has. Qty on hand is <b>added</b> to stock with one Stock in, purpose Opening stock, at the unit cost you give.</p></div>
+<div class="card"><h3 style="margin-top:0">2. Upload and check</h3>
+ <form method="post" enctype="multipart/form-data">{% csrf_token %}<input type="hidden" name="step" value="check">
+  <div class="form"><div class="span2"><label>Excel file</label><input type="file" name="file" accept=".xlsx" required></div>
+  <div><label>Stock date</label><input type="date" name="date" value="{{ date }}"></div></div>
+  <button class="pri">Check file</button> <span class="muted">Nothing is saved until you press Import.</span></form></div>
+</div>
+
+{% if rows %}
+<h3>{{ file }}: {{ rows|length }} rows{% if bad %}, <span class="warn">{{ bad }} with problems</span>{% endif %}</h3>
+<div class="scroll"><table><thead><tr><th>Row</th><th></th><th>Code</th><th>Description</th><th>Type</th><th>Category</th><th class="n">Price 1</th><th class="n">Price 2</th><th class="n">Size mm</th><th class="n">kg</th><th class="n">Qty</th><th class="n">Unit cost</th><th>Problems</th></tr></thead><tbody>
+{% for r in rows %}<tr{% if r.errors %} style="background:var(--hi)"{% endif %}><td>{{ r.row }}</td><td><span class="tag {% if r.action == 'new' %}posted{% else %}draft{% endif %}">{{ r.action }}</span></td><td>{{ r.code }}</td><td>{{ r.name }}</td><td>{{ r.type_label }}</td><td>{{ r.category }}</td><td class="n">{{ r.price1 }}</td><td class="n">{{ r.price2 }}</td><td class="n">{% if r.length_mm != "0" %}{{ r.length_mm }}×{{ r.width_mm }}×{{ r.height_mm }}{% endif %}</td><td class="n">{% if r.weight_kg != "0" %}{{ r.weight_kg }}{% endif %}</td><td class="n">{% if r.qty != "0" %}{{ r.qty }}{% endif %}</td><td class="n">{% if r.cost != "0" %}{{ r.cost }}{% endif %}</td><td class="warn">{{ r.errors|join:"; " }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% if bad %}<p class="warn">Fix the rows marked in red in your Excel file and check it again.</p>
+{% else %}<form method="post" style="margin-top:12px">{% csrf_token %}<input type="hidden" name="step" value="apply"><input type="hidden" name="date" value="{{ date }}">
+ <button class="pri">Import {{ rows|length }} items</button> <span class="muted">{% if qty_rows %}{{ qty_rows }} items get stock dated {{ date }}, worth {{ stock_value|floatformat:"2g" }} USD.{% else %}No quantities in the file: items only.{% endif %}</span></form>{% endif %}
+{% endif %}
+
+<div class="card" style="margin-top:18px"><h3 style="margin-top:0">Pictures</h3>
+ <p>Select many pictures at once. Name each file after the <b>item code</b> (3710001.jpg), the <b>item description</b>, or a <b>category name</b> (Filament.png). An item with no picture of its own shows its category's picture; with neither, it shows blank. You can also set one picture on the item or category screen.</p>
+ <form method="post" enctype="multipart/form-data">{% csrf_token %}<input type="hidden" name="step" value="pictures">
+  <input type="file" name="pictures" accept="image/*" multiple required> <button>Upload pictures</button></form>
+ {% if pics_ok %}<div class="msg" style="margin-top:10px">{{ pics_ok|length }} pictures saved:{% for x in pics_ok %}<br>{{ x }}{% endfor %}</div>{% endif %}
+ {% if pics_missed %}<div class="msg error" style="margin-top:10px">No item or category matches: {{ pics_missed|join:", " }}</div>{% endif %}
+ <p class="muted"><a href="{% url 'admin:stock_category_changelist' %}">Categories and their pictures</a></p></div>
+{% endblock %}

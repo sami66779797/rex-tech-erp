@@ -7,7 +7,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q, Sum
-from django.http import Http404, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
@@ -19,7 +19,7 @@ from ledger.posting_map import ITEM_TYPES
 from projects.models import Project
 from stock.models import Item, StockMove
 
-from . import services
+from . import excel, services
 from .words import amount_in_words
 
 ZERO = Decimal("0")
@@ -428,7 +428,7 @@ def doc_print(request, pk):
 @login_required
 def stock(request):
     q = request.GET.get("q", "").strip().lower()
-    rows = [r for r in services.stock_rows() if not q or q in (r["item"].code + " " + r["item"].name + " " + r["item"].category).lower()]
+    rows = [r for r in services.stock_rows() if not q or q in (r["item"].code + " " + r["item"].name + " " + (r["item"].category.name if r["item"].category else "")).lower()]
     total = sum((r["value"] for r in rows), ZERO)
     return render(request, "web/stock.html", {"rows": rows, "q": q, "total": total, "tab": "stock"})
 
@@ -486,3 +486,54 @@ def journal(request):
         qs = qs.filter(entry__date__lte=upto)
     return render(request, "web/report_gl.html", {"lines": qs.order_by("entry__date", "entry_id", "id")[:3000],
                                                   "since": since, "upto": upto, "tab": "reports", "rep": "gl"})
+
+
+# ---------------------------------------------------------------- Excel import and pictures
+
+@login_required
+def import_template(request):
+    resp = HttpResponse(excel.template_bytes(),
+                        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    resp["Content-Disposition"] = 'attachment; filename="rex-tech-items-template.xlsx"'
+    return resp
+
+
+@login_required
+def import_items(request):
+    ctx = {"tab": "stock", "date": request.POST.get("date") or date.today().isoformat(), "columns": excel.COLUMNS}
+    if request.method == "POST":
+        step = request.POST.get("step")
+        if step == "check":
+            f = request.FILES.get("file")
+            if not f:
+                ctx["error"] = "Choose the Excel file first."
+            else:
+                try:
+                    rows = excel.parse(f)
+                    request.session["import_rows"] = rows
+                    ctx.update(rows=rows, bad=sum(1 for r in rows if r["errors"]), file=f.name,
+                               qty_rows=sum(1 for r in rows if D(r["qty"]) > 0),
+                               stock_value=sum((D(r["qty"]) * D(r["cost"]) for r in rows), ZERO))
+                except ValueError as e:
+                    ctx["error"] = str(e)
+        elif step == "apply":
+            rows = request.session.get("import_rows")
+            if not rows or any(r["errors"] for r in rows):
+                ctx["error"] = "Check the file again before importing."
+            else:
+                try:
+                    with transaction.atomic():
+                        res = excel.apply(rows, date.fromisoformat(ctx["date"]), request.user)
+                    del request.session["import_rows"]
+                    msg = f"{res['new']} new items, {res['updated']} updated."
+                    if res["doc"]:
+                        msg += f" Quantities posted on Stock in {res['doc'].number}."
+                    messages.success(request, msg)
+                    return redirect("stock")
+                except (ValidationError, ValueError) as e:
+                    ctx["error"] = " ".join(e.messages) if isinstance(e, ValidationError) else str(e)
+        elif step == "pictures":
+            files = request.FILES.getlist("pictures")
+            ok, missed = excel.attach_pictures(files)
+            ctx.update(pics_ok=ok, pics_missed=missed)
+    return render(request, "web/import.html", ctx)
